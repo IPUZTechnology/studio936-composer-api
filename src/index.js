@@ -4,9 +4,10 @@
 //   GET  /                -> confirma que el Worker está vivo
 //   GET  /api/health      -> confirma que D1 y R2 responden de verdad
 //   GET  /api/songs       -> lista canciones publicadas (tabla de prueba)
-//   POST /api/songs       -> publica una canción de prueba (sin protección)
+//   POST /api/songs       -> publica una canción de prueba (requiere sesión)
 //   *    /api/auth/*      -> maneja better-auth (registro, login, sesión)
 //   GET  /api/me          -> confirma tu sesión activa
+//   GET y POST /api/ai    -> la IA del estudio (src/ai.js), con sesión y créditos
 //
 //   Fase B — Composiciones (requieren sesión activa):
 //   GET    /api/compositions      -> lista TUS composiciones
@@ -21,7 +22,8 @@
 //   GET    /api/tracks/:id/file    -> sirve el audio real desde R2 (con sesión)
 //   DELETE /api/tracks/:id         -> borra la pista (D1 + R2)
 
-import { createAuth } from "./auth.js";
+import { createAuth, TRUSTED_ORIGINS } from "./auth.js";
+import { handleAI } from "./ai.js";
 
 function json(data, status = 200, request = null) {
   const origin = request ? request.headers.get("Origin") : null;
@@ -159,6 +161,7 @@ export default {
     }
 
     if (url.pathname === "/api/songs" && request.method === "POST") {
+      if (!await requireSession(request, env)) return json({ error: "No autenticado." }, 401, request);
       await ensureSchema(env);
       let body;
       try { body = await request.json(); } catch (_) {
@@ -188,6 +191,19 @@ export default {
       const session = await requireSession(request, env);
       if (!session) return json({ error: "No autenticado." }, 401, request);
       return json({ user: session.user }, 200, request);
+    }
+
+    // La IA gasta dinero: solo desde la página del estudio y con sesión.
+    if (url.pathname === "/api/ai") {
+      if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
+      try {
+        const session = await requireSession(request, env);
+        const r = await handleAI(request, env, session && session.user);
+        return json(r.body, r.status, request);
+      } catch (e) {
+        console.error("IA", e && e.name);
+        return json({ error: "interno" }, 500, request);
+      }
     }
 
     // -----------------------------------------------------------------

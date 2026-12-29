@@ -41,7 +41,7 @@ import { betterAuth } from "better-auth";
 
 // REEMPLAZAR si tu app vive en otro dominio (ej. un dominio propio en vez
 // de github.io) — debe ser el origen EXACTO (protocolo + dominio, sin ruta).
-const TRUSTED_ORIGINS = ["https://ipuztechnology.github.io"];
+export const TRUSTED_ORIGINS = ["https://ipuztechnology.github.io"];
 
 export function createAuth(env, baseURL) {
   return betterAuth({

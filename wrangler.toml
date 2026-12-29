@@ -22,3 +22,6 @@ BETTER_AUTH_URL = "https://studio936-escenario-api.ripuz.workers.dev"
 
 # Nota sobre secretos: NUNCA van en este archivo. Se configuran con:
 #   wrangler secret put NOMBRE_DEL_SECRETO
+#
+# Los de la IA (src/ai.js), como tipo "Secret" en el panel de Cloudflare:
+#   STUDIO_ANTHROPIC_API_KEY, STUDIO_OPENAI_API_KEY, STUDIO_AI_ACCOUNTS (correos con IA, separados por coma)
