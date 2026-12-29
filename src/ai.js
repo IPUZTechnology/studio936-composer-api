@@ -2,6 +2,7 @@
 //
 //   GET  /api/ai  -> si esta cuenta tiene IA y cuántos créditos le quedan este mes
 //   POST /api/ai  { task, prompt } -> { data, credits }
+//   POST /api/ai/letra             -> la letra de un audio, en src/oido.js
 //
 // Igual que en Autopilot: el modelo económico de Claude para lo sencillo, el fuerte para lo difícil, y
 // OpenAI de respaldo si Claude falla. Con una sola de las dos claves también funciona.
@@ -18,7 +19,7 @@ import Anthropic from "@anthropic-ai/sdk";
 const MILLION = 1e6;
 export const CREDIT_MICRO = 10000;        // 1 crédito cubre hasta 1 centavo de dólar
 const PLAN = { id: "equipo", credits: 500 };
-const MONTH_CAP_MICRO = 10 * MILLION;     // tope de todo el estudio: 10 dólares al mes
+export const MONTH_CAP_MICRO = 10 * MILLION;     // tope de todo el estudio: 10 dólares al mes
 const PER_MINUTE = 10;
 const STALE_MS = 5 * 60 * 1000;           // un pedido que nunca terminó deja de apartar créditos
 const MAX_PROMPT = 24000;
@@ -73,10 +74,10 @@ export function routeFor(env, task) {
   return [TASKS[task].main, BACKUP].filter((m) => has[m.provider]);
 }
 
-const allowed = (env, user) => String(env.STUDIO_AI_ACCOUNTS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean).includes(String(user.email || "").toLowerCase());
-const monthStart = (now) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
+export const allowed = (env, user) => String(env.STUDIO_AI_ACCOUNTS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean).includes(String(user.email || "").toLowerCase());
+export const monthStart = (now) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
 
-async function schema(db) {
+export async function schema(db) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS ai_usage (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, task TEXT NOT NULL, status TEXT NOT NULL,
     provider TEXT, model TEXT, in_tokens INTEGER NOT NULL DEFAULT 0, out_tokens INTEGER NOT NULL DEFAULT 0,
@@ -93,10 +94,10 @@ async function reserve(db, row, since, now) {
     SELECT ?1, ?2, ?3, 'pidiendo', ?4, ?5, ?6
     WHERE (SELECT COALESCE(SUM(credits), 0) FROM ai_usage WHERE user_id = ?2 AND created_at >= ?7) + ?4 <= ?8
       AND (SELECT COALESCE(SUM(cost_micro), 0) FROM ai_usage WHERE created_at >= ?7) + ?5 <= ?9
-      AND (SELECT COUNT(*) FROM ai_usage WHERE user_id = ?2 AND created_at > ?6 - 60000) < ?10`)
+      AND (SELECT COUNT(*) FROM ai_usage WHERE user_id = ?2 AND task <> 'letra' AND created_at > ?6 - 60000) < ?10`)
     .bind(row.id, row.user, row.task, row.credits, row.cost, now, since, PLAN.credits, MONTH_CAP_MICRO, PER_MINUTE).run();
   if (r.meta.changes) return null;
-  const minute = await db.prepare("SELECT COUNT(*) AS n FROM ai_usage WHERE user_id = ? AND created_at > ?").bind(row.user, now - 60000).first();
+  const minute = await db.prepare("SELECT COUNT(*) AS n FROM ai_usage WHERE user_id = ? AND task <> 'letra' AND created_at > ?").bind(row.user, now - 60000).first();
   if (minute.n >= PER_MINUTE) return "despacio";
   return (await usedBy(db, row.user, since)) + row.credits > PLAN.credits ? "sin_creditos" : "tope_estudio";
 }
@@ -109,8 +110,8 @@ export async function handleAI(request, env, user, deps = {}) {
   if (request.method === "GET") {
     if (!on) return { status: 200, body: { ready: false, reason: "sin_plan" } };
     await schema(env.DB);
-    const tasks = Object.keys(TASKS).filter((t) => routeFor(env, t).length);
-    return { status: 200, body: { ready: tasks.length > 0, ...(tasks.length ? {} : { reason: "sin_clave" }), plan: PLAN.id, tasks, credits: { used: await usedBy(env.DB, user.id, since), limit: PLAN.credits } } };
+    const text = Object.keys(TASKS).filter((t) => routeFor(env, t).length), tasks = env.AI ? [...text, "letra"] : text; // la letra (src/oido.js) no necesita clave
+    return { status: 200, body: { ready: tasks.length > 0, ...(text.length ? {} : { reason: "sin_clave" }), plan: PLAN.id, tasks, credits: { used: await usedBy(env.DB, user.id, since), limit: PLAN.credits } } };
   }
   if (request.method !== "POST") return { status: 405, body: { error: "metodo" } };
   if (!on) return { status: 403, body: { error: "sin_plan" } };

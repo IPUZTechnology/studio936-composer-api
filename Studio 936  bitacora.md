@@ -165,3 +165,10 @@ git push                    # dispara el despliegue automático también
 - De paso se cerró la entrada de prueba `POST /api/songs`, que aceptaba canciones sin sesión.
 - **Sin probar:** respuestas reales de las IA (faltan las claves).
 - **Sigue:** separar un MP3 en sus instrumentos y sacar el karaoke de la voz; después, el copiloto y la venta de planes.
+
+### La letra de un MP3 (29 dic 2026)
+
+- `POST /api/ai/letra?lang=es` (`src/oido.js`): recibe un pedazo de canción (WAV de 16 kHz, hasta 40 s) y devuelve cada palabra con su tiempo. Usa Whisper en Cloudflare Workers AI (binding `AI`), sin clave nueva. Lo usa el Karaoke desde MP3.
+- Solo con sesión y para las cuentas de `STUDIO_AI_ACCOUNTS`. No gasta créditos: hasta 600 minutos de canción al mes por cuenta y 40 pedidos por minuto; su costo cuenta en el tope del estudio.
+- El audio no se guarda ni se registra.
+- Prueba: `npm test`. **Sin probar:** la respuesta real de Cloudflare, que solo existe publicado.

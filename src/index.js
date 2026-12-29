@@ -8,6 +8,7 @@
 //   *    /api/auth/*      -> maneja better-auth (registro, login, sesión)
 //   GET  /api/me          -> confirma tu sesión activa
 //   GET y POST /api/ai    -> la IA del estudio (src/ai.js), con sesión y créditos
+//   POST /api/ai/letra    -> la letra de un audio con sus tiempos (src/oido.js), con sesión
 //
 //   Fase B — Composiciones (requieren sesión activa):
 //   GET    /api/compositions      -> lista TUS composiciones
@@ -24,6 +25,7 @@
 
 import { createAuth, TRUSTED_ORIGINS } from "./auth.js";
 import { handleAI } from "./ai.js";
+import { handleLyrics } from "./oido.js";
 
 function json(data, status = 200, request = null) {
   const origin = request ? request.headers.get("Origin") : null;
@@ -194,11 +196,11 @@ export default {
     }
 
     // La IA gasta dinero: solo desde la página del estudio y con sesión.
-    if (url.pathname === "/api/ai") {
+    if (url.pathname === "/api/ai" || url.pathname === "/api/ai/letra") {
       if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
       try {
         const session = await requireSession(request, env);
-        const r = await handleAI(request, env, session && session.user);
+        const r = await (url.pathname === "/api/ai" ? handleAI : handleLyrics)(request, env, session && session.user);
         return json(r.body, r.status, request);
       } catch (e) {
         console.error("IA", e && e.name);

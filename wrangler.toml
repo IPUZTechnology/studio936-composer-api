@@ -15,6 +15,10 @@ database_id = "a8702683-2da2-448b-bd6a-d8284f8f20df"
 binding = "MEDIA"
 bucket_name = "studio936-escenario-media"
 
+# --- Workers AI: la letra de las canciones (src/oido.js). No necesita clave ---
+[ai]
+binding = "AI"
+
 # --- Variables de entorno no secretas ---
 [vars]
 ENVIRONMENT = "production"
