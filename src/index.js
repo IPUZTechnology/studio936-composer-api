@@ -10,6 +10,8 @@
 //   GET y POST /api/ai    -> la IA del estudio (src/ai.js), con sesión y créditos
 //   POST /api/ai/letra    -> la letra de un audio con sus tiempos (src/oido.js), con sesión
 //
+//   *    /api/cuentas      -> quién puede usar la IA y cuánto (src/cuentas.js), solo el dueño
+//
 //   *    /api/escenario/*  -> el Escenario: subir canciones y verlas con su enlace (src/escenario.js)
 //
 //   Fase B — Composiciones (requieren sesión activa):
@@ -26,7 +28,8 @@
 //   DELETE /api/tracks/:id         -> borra la pista (D1 + R2)
 
 import { createAuth, TRUSTED_ORIGINS } from "./auth.js";
-import { handleAI } from "./ai.js";
+import { handleAI, monthStart, schema } from "./ai.js";
+import { handleAccounts } from "./cuentas.js";
 import { handleLyrics } from "./oido.js";
 import { handleStage } from "./escenario.js";
 
@@ -207,6 +210,18 @@ export default {
         return json(r.body, r.status, request);
       } catch (e) {
         console.error("IA", e && e.name);
+        return json({ error: "interno" }, 500, request);
+      }
+    }
+
+    // Cuentas y permisos: solo desde la página del estudio y solo el dueño.
+    if (url.pathname === "/api/cuentas") {
+      if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
+      try {
+        const session = await requireSession(request, env), r = await handleAccounts(request, env, session && session.user, { since: monthStart(Date.now()), schema });
+        return json(r.body, r.status, request);
+      } catch (e) {
+        console.error("Cuentas", e && e.name);
         return json({ error: "interno" }, 500, request);
       }
     }

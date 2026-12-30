@@ -6,11 +6,11 @@
 // Usa Whisper en Workers AI, en la misma cuenta de Cloudflare: no necesita otra clave.
 // No gasta créditos. Tiene su propio límite de minutos al mes y su costo cuenta en el tope de dinero del estudio.
 // El audio no se guarda y nunca se escribe en los registros, igual que la letra.
-import { allowed, monthStart, schema, MONTH_CAP_MICRO } from "./ai.js";
+import { accessOf } from "./cuentas.js";
+import { monthStart, schema, MONTH_CAP_MICRO } from "./ai.js";
 
 const MODEL = "@cf/openai/whisper-large-v3-turbo";
 const MICRO_PER_MINUTE = 513;             // 0,000513 dólares por minuto de audio
-export const MONTH_SECONDS = 600 * 60;    // 600 minutos de audio al mes por cuenta
 const PER_MINUTE = 40, MAX_SECONDS = 40, RATE = 16000, MAX_BYTES = MAX_SECONDS * RATE * 2 + 4096;
 const LANGS = new Set(["es", "en", "pt", "fr", "it", "de"]);
 
@@ -40,7 +40,8 @@ export async function handleLyrics(request, env, user, deps = {}) {
   const now = deps.now ? deps.now() : Date.now(), since = monthStart(now);
   if (!user) return { status: 401, body: { error: "sin_sesion" } };
   if (request.method !== "POST") return { status: 405, body: { error: "metodo" } };
-  if (!allowed(env, user)) return { status: 403, body: { error: "sin_plan" } };
+  const may = await accessOf(env, user), most = may.minutes * 60; // los minutos de audio al mes de esta cuenta
+  if (!may.letra) return { status: 403, body: { error: "sin_plan" } };
   if (!env.AI) return { status: 503, body: { error: "sin_clave" } };
   const lang = new URL(request.url).searchParams.get("lang") || "";
   if (lang && !LANGS.has(lang)) return { status: 400, body: { error: "pedido" } };
@@ -56,11 +57,11 @@ export async function handleLyrics(request, env, user, deps = {}) {
     WHERE (SELECT COALESCE(SUM(in_tokens), 0) FROM ai_usage WHERE user_id = ?2 AND task = 'letra' AND created_at >= ?7) + ?4 <= ?8
       AND (SELECT COALESCE(SUM(cost_micro), 0) FROM ai_usage WHERE created_at >= ?7) + ?5 <= ?9
       AND (SELECT COUNT(*) FROM ai_usage WHERE user_id = ?2 AND task = 'letra' AND created_at > ?6 - 60000) < ?10`)
-    .bind(id, user.id, MODEL, secs, cost, now, since, MONTH_SECONDS, MONTH_CAP_MICRO, PER_MINUTE).run();
+    .bind(id, user.id, MODEL, secs, cost, now, since, most, MONTH_CAP_MICRO, PER_MINUTE).run();
   if (!r.meta.changes) {
     if (await sum(env.DB, "SELECT COUNT(*) AS n FROM ai_usage WHERE user_id = ? AND task = 'letra' AND created_at > ?", user.id, now - 60000) >= PER_MINUTE) return { status: 429, body: { error: "despacio" } };
     const used = await sum(env.DB, "SELECT COALESCE(SUM(in_tokens), 0) AS n FROM ai_usage WHERE user_id = ? AND task = 'letra' AND created_at >= ?", user.id, since);
-    return { status: 429, body: { error: used + secs > MONTH_SECONDS ? "sin_minutos" : "tope_estudio" } };
+    return { status: 429, body: { error: used + secs > most ? "sin_minutos" : "tope_estudio" } };
   }
   const end = (status) => env.DB.prepare("UPDATE ai_usage SET status = ? WHERE id = ?").bind(status, id).run();
   try {

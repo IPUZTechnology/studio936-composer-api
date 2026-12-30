@@ -172,3 +172,11 @@ git push                    # dispara el despliegue automático también
 - Solo con sesión y para las cuentas de `STUDIO_AI_ACCOUNTS`. No gasta créditos: hasta 600 minutos de canción al mes por cuenta y 40 pedidos por minuto; su costo cuenta en el tope del estudio.
 - El audio no se guarda ni se registra.
 - Prueba: `npm test`. **Sin probar:** la respuesta real de Cloudflare, que solo existe publicado.
+
+### Cuentas y permisos (30 dic 2026, sin publicar)
+
+- `/api/cuentas` (`src/cuentas.js`): el dueño ve las cuentas y decide quién usa la IA, la letra y separar canales, y cuánto al mes. Guarda en la tabla `ai_access`, que se crea sola.
+- `accessOf` es la única función que decide un permiso; la usan `/api/ai` y `/api/ai/letra`.
+- **Secreto nuevo (lo carga el Owner):** `STUDIO_OWNERS`. `STUDIO_AI_ACCOUNTS` sigue valiendo para las cuentas sin permisos guardados.
+- `GET /api/ai` ahora dice `canales` en `tasks` y `owner` si es el dueño. Se publica antes que el estudio.
+- Prueba: `npm test`. **Sin probar:** la base real.

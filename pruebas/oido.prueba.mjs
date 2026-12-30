@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { handleLyrics, wavSeconds, wordsOf, MONTH_SECONDS } from "../src/oido.js";
+import { handleLyrics, wavSeconds, wordsOf } from "../src/oido.js";
+import { LIMITS } from "../src/cuentas.js";
+const MONTH_SECONDS = LIMITS.minutes * 60;
 import { handleAI } from "../src/ai.js";
 
 function d1() { const db = new DatabaseSync(":memory:"); return { raw: db, prepare(sql) { const st = db.prepare(sql); let a = []; return { bind(...v) { a = v; return this; }, async run() { return { meta: { changes: Number(st.run(...a).changes) } }; }, async first() { return st.get(...a) || null; } }; } }; }
@@ -35,6 +37,6 @@ test("los pedazos de letra no frenan los otros pedidos de IA", async () => {
   const f = env(undefined, { STUDIO_ANTHROPIC_API_KEY: "clave-inventada" }); await Promise.all(Array.from({ length: 20 }, () => go(f, wav(1))));
   const r = await handleAI(new Request("https://x/api/ai", { method: "POST", body: JSON.stringify({ task: "bateria", prompt: "suave" }) }), f, user, { now: () => NOW, fetch: async () => new Response(JSON.stringify({ id: "m", type: "message", role: "assistant", content: [{ type: "text", text: "{}" }], stop_reason: "end_turn", usage: { input_tokens: 5, output_tokens: 5 } }), { headers: { "content-type": "application/json" } }) }); assert.equal(r.status, 200);
 });
-test("la letra se ofrece aunque falten las claves de Claude y OpenAI", async () => { const r = await handleAI(new Request("https://x/api/ai"), env(), user, { now: () => NOW }); assert.deepEqual(r.body.tasks, ["letra"]); assert.equal(r.body.ready, true); assert.equal(r.body.reason, "sin_clave"); });
+test("la letra se ofrece aunque falten las claves de Claude y OpenAI", async () => { const r = await handleAI(new Request("https://x/api/ai"), env(), user, { now: () => NOW }); assert.deepEqual(r.body.tasks, ["letra", "canales"]); assert.equal(r.body.ready, true); assert.equal(r.body.reason, "sin_clave"); });
 test("si el modelo falla lo dice", async () => { const e = env(async () => { throw new Error("x"); }); assert.equal((await go(e)).status, 502); assert.equal(e.DB.raw.prepare("SELECT status FROM ai_usage").get().status, "fallo"); });
 test("una respuesta rara no rompe nada", () => { assert.deepEqual(wordsOf(null, 5), []); assert.deepEqual(wordsOf({ segments: [{}, { words: [{ word: "", start: 0, end: 1 }, { word: "a", start: "x", end: 1 }, { word: "b", start: 9, end: 10 }, { word: "c", start: -.1, end: -.2 }] }] }, 5), [["c", 0, .05]]); });
