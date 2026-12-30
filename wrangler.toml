@@ -22,6 +22,8 @@ binding = "AI"
 # --- Variables de entorno no secretas ---
 [vars]
 ENVIRONMENT = "production"
+# Descubrir, abierto a todo el mundo: "si". Con "no", cada persona ve ahí solo sus canciones. Las páginas y los enlaces funcionan igual.
+STAGE_OPEN = "no"
 BETTER_AUTH_URL = "https://studio936-escenario-api.ripuz.workers.dev"
 
 # Nota sobre secretos: NUNCA van en este archivo. Se configuran con:
@@ -29,3 +31,5 @@ BETTER_AUTH_URL = "https://studio936-escenario-api.ripuz.workers.dev"
 #
 # Los de la IA (src/ai.js), como tipo "Secret" en el panel de Cloudflare:
 #   STUDIO_ANTHROPIC_API_KEY, STUDIO_OPENAI_API_KEY, STUDIO_AI_ACCOUNTS (correos con IA, separados por coma)
+#
+# El del Escenario (src/escenario.js): STUDIO_STAGE_ADMINS (correos que ven los reportes y retiran canciones, separados por coma)

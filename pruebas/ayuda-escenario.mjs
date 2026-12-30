@@ -1,0 +1,4 @@
+// Una base y un almacén de mentira para probar el Escenario. También los usa la prueba de pantalla.
+import { DatabaseSync } from "node:sqlite";
+export function base() { const db = new DatabaseSync(":memory:"); return { raw: db, prepare(sql) { const st = db.prepare(sql); let a = []; return { bind(...v) { if (v.some((x) => x === undefined)) throw new Error("D1 no acepta undefined"); a = v; return this; }, async run() { return { meta: { changes: Number(st.run(...a).changes) } }; }, async first() { return st.get(...a) || null; }, async all() { return { results: st.all(...a) }; } }; } }; }
+export function almacen() { const m = new Map(); return { m, async put(k, b) { m.set(k, new Uint8Array(b)); }, async get(k, o) { const b = m.get(k); return b ? { body: o?.range ? b.slice(o.range.offset, o.range.offset + o.range.length) : b } : null; }, async delete(k) { for (const x of [k].flat()) m.delete(x); } }; }

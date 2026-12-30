@@ -10,6 +10,8 @@
 //   GET y POST /api/ai    -> la IA del estudio (src/ai.js), con sesión y créditos
 //   POST /api/ai/letra    -> la letra de un audio con sus tiempos (src/oido.js), con sesión
 //
+//   *    /api/escenario/*  -> el Escenario: subir canciones y verlas con su enlace (src/escenario.js)
+//
 //   Fase B — Composiciones (requieren sesión activa):
 //   GET    /api/compositions      -> lista TUS composiciones
 //   POST   /api/compositions      -> crea una composición nueva
@@ -26,6 +28,7 @@
 import { createAuth, TRUSTED_ORIGINS } from "./auth.js";
 import { handleAI } from "./ai.js";
 import { handleLyrics } from "./oido.js";
+import { handleStage } from "./escenario.js";
 
 function json(data, status = 200, request = null) {
   const origin = request ? request.headers.get("Origin") : null;
@@ -204,6 +207,20 @@ export default {
         return json(r.body, r.status, request);
       } catch (e) {
         console.error("IA", e && e.name);
+        return json({ error: "interno" }, 500, request);
+      }
+    }
+
+    // El Escenario. Escribir, solo desde la página del estudio; leer lo público no pide cuenta.
+    if (url.pathname === "/api/escenario" || url.pathname.startsWith("/api/escenario/")) {
+      if (request.method !== "GET" && !TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
+      try {
+        const session = await requireSession(request, env), r = await handleStage(request, env, session && session.user);
+        if (!("stream" in r)) return json(r.body, r.status, request);
+        const h = new Headers(r.headers); h.set("Access-Control-Allow-Origin", request.headers.get("Origin") || "*"); h.set("Access-Control-Allow-Credentials", "true"); h.set("Vary", "Origin");
+        return new Response(r.stream, { status: r.status, headers: h });
+      } catch (e) {
+        console.error("Escenario", e && e.name);
         return json({ error: "interno" }, 500, request);
       }
     }
