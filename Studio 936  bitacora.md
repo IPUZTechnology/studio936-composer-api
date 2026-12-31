@@ -180,3 +180,11 @@ git push                    # dispara el despliegue automático también
 - **Secreto nuevo (lo carga el Owner):** `STUDIO_OWNERS`. `STUDIO_AI_ACCOUNTS` sigue valiendo para las cuentas sin permisos guardados.
 - `GET /api/ai` ahora dice `canales` en `tasks` y `owner` si es el dueño. Se publica antes que el estudio.
 - Prueba: `npm test`. **Sin probar:** la base real.
+
+### El motor profesional del Estudio (31 dic 2026, sin publicar)
+
+- `/api/motor` (`src/motor.js`): recibe la mezcla, le pide a RoEx una muestra de 30 segundos y, si se escoge, la versión completa. La clave nunca llega al navegador, y a RoEx no le llega quién es la persona ni el nombre de la canción.
+- La muestra no gasta saldo, pero RoEx pide tener algo. Topes: 6 muestras por persona y 60 en total cada día. La completa cuesta 220 créditos (cerca de 2,20 dólares): solo la pide el dueño mientras no haya cobros, se paga una sola vez aunque falle la descarga, y hay tope de 30 al mes.
+- **Secreto nuevo (lo carga el Owner):** `STUDIO_ROEX_API_KEY`. Sin él, el Estudio sigue completo con su propio máster.
+- Se crea sola la tabla `motor_jobs`; los másteres quedan en R2, en `motor/`, y se borran a los 30 días cuando esa persona pide otra muestra.
+- Prueba: `npm test`. **Sin probar:** RoEx de verdad (falta la cuenta) y cómo suena.
