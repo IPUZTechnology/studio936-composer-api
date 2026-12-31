@@ -7,8 +7,8 @@ import { handleLyrics } from "../src/oido.js";
 
 const NOW = Date.UTC(2026, 11, 30, 12), owner = { id: "u1", name: "Dueño", email: "Dueno@Ejemplo.com" };
 function env(x = {}) {
-  const DB = base(); DB.raw.exec(`CREATE TABLE "user" (id TEXT, name TEXT, email TEXT); CREATE TABLE session (userId TEXT, updatedAt TEXT)`);
-  for (const [i, n, e] of [["u1", "Dueño", "dueno@ejemplo.com"], ["u2", "Camila", "camila@ejemplo.com"], ["u3", "Laura", "laura@ejemplo.com"]]) DB.raw.prepare('INSERT INTO "user" VALUES (?, ?, ?)').run(i, n, e);
+  const DB = base(); DB.raw.exec(`CREATE TABLE "user" (id TEXT, name TEXT, email TEXT, createdAt TEXT); CREATE TABLE session (userId TEXT, updatedAt TEXT)`);
+  for (const [i, n, e] of [["u1", "Dueño", "dueno@ejemplo.com"], ["u2", "Camila", "camila@ejemplo.com"], ["u3", "Laura", "laura@ejemplo.com"]]) DB.raw.prepare('INSERT INTO "user" (id, name, email) VALUES (?, ?, ?)').run(i, n, e);
   DB.raw.prepare("INSERT INTO session VALUES ('u2', '2026-12-30T10:00:00.000Z')").run();
   return { DB, AI: {}, STUDIO_OWNERS: "dueno@ejemplo.com", STUDIO_AI_ACCOUNTS: "camila@ejemplo.com", STUDIO_ANTHROPIC_API_KEY: "clave-inventada", ...x };
 }
@@ -22,7 +22,7 @@ test("solo el dueño entra, y sin el secreto no hay dueño", async () => {
 });
 test("la lista dice lo mismo que el permiso de verdad", async () => {
   const e = env(); await go(e, "PUT", "", P()); await go(e, "PUT", "", P({ email: "nueva@ejemplo.com", letra: false }));
-  const { accounts, counts } = (await go(e)).body; assert.deepEqual(accounts.map((a) => a.email), ["dueno@ejemplo.com", "camila@ejemplo.com", "laura@ejemplo.com", "nueva@ejemplo.com"]); assert.deepEqual({ ...counts }, { todas: 4, equipo: 2, clientes: 2, ninguno: 0 });
+  const { accounts, counts } = (await go(e)).body; assert.deepEqual(accounts.map((a) => a.email), ["dueno@ejemplo.com", "camila@ejemplo.com", "laura@ejemplo.com", "nueva@ejemplo.com"]); assert.deepEqual({ ...counts }, { todas: 4, equipo: 2, clientes: 2, plan: 0, ninguno: 0 });
   for (const a of accounts) { const t = await accessOf(e, { email: a.email }); assert.deepEqual([a.group, a.ia, a.letra, a.canales, a.credits, a.minutes], [t.group, t.ia, t.letra, t.canales, t.credits, t.minutes]); }
   assert.equal(accounts[1].seen, Date.UTC(2026, 11, 30, 10)); assert.equal(accounts[3].id, null); assert.equal(accounts[2].changedBy, "Dueño");
 });
@@ -54,6 +54,6 @@ test("agregar no pisa una cuenta que ya está, y solo se borra la que no ha entr
   assert.equal((await go(e, "DELETE", "?email=sara@ejemplo.com")).status, 200); await go(e, "PUT", "", P()); assert.equal((await go(e, "DELETE", "?email=laura@ejemplo.com")).status, 409);
 });
 test("de a 50 y sin perder a nadie", async () => {
-  const e = env(); for (let i = 0; i < 60; i++) e.DB.raw.prepare('INSERT INTO "user" VALUES (?, ?, ?)').run("v" + i, "V", "v" + i + "@ejemplo.com");
+  const e = env(); for (let i = 0; i < 60; i++) e.DB.raw.prepare('INSERT INTO "user" (id, name, email) VALUES (?, ?, ?)').run("v" + i, "V", "v" + i + "@ejemplo.com");
   const a = (await go(e)).body, b = (await go(e, "GET", "?desde=50")).body; assert.equal(a.accounts.length, 50); assert.ok(a.more && !b.more); assert.equal(new Set([...a.accounts, ...b.accounts].map((x) => x.email)).size, 63); assert.equal((await go(e, "GET", "?grupo=ninguno")).body.counts.ninguno, 61);
 });
