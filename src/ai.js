@@ -110,13 +110,13 @@ async function reserve(db, row, since, now, limit) {
 export async function handleAI(request, env, user, deps = {}) {
   const now = deps.now ? deps.now() : Date.now(), since = monthStart(now);
   if (!user) return { status: 401, body: { error: "sin_sesion" } };
-  const may = await accessOf(env, user);
+  const may = await accessOf(env, user, now);
   if (request.method === "GET") {
     if (!may.ia && !may.letra && !may.canales) return { status: 200, body: { ready: false, reason: "sin_plan" } };
     await schema(env.DB);
     // La letra (src/oido.js) y separar canales (lo hace el navegador) no necesitan clave.
     const text = may.ia ? Object.keys(TASKS).filter((t) => routeFor(env, t).length) : [], tasks = [...text, ...(may.letra && env.AI ? ["letra"] : []), ...(may.canales ? ["canales"] : [])];
-    return { status: 200, body: { ready: tasks.length > 0, ...(may.ia && !text.length ? { reason: "sin_clave" } : {}), plan: may.group, ...(may.owner ? { owner: true } : {}), tasks, ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
+    return { status: 200, body: { ready: tasks.length > 0, ...(may.ia && !text.length ? { reason: "sin_clave" } : {}), plan: may.group, ...(may.plan ? { paid: { id: may.plan.id, until: may.plan.until } } : {}), ...(may.owner ? { owner: true } : {}), tasks, ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
   }
   if (request.method !== "POST") return { status: 405, body: { error: "metodo" } };
   if (!may.ia) return { status: 403, body: { error: "sin_plan" } };

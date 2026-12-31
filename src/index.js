@@ -12,6 +12,8 @@
 //
 //   *    /api/cuentas      -> quién puede usar la IA y cuánto (src/cuentas.js), solo el dueño
 //
+//   *    /api/cuentas/pagos, POST /api/pagos/autopilot -> los planes pagados (src/planes.js)
+//
 //   *    /api/escenario/*  -> el Escenario: subir canciones y verlas con su enlace (src/escenario.js)
 //
 //   *    /api/revision/*   -> la revisión antes de publicar (src/revision.js), con sesión
@@ -32,7 +34,8 @@
 
 import { createAuth, TRUSTED_ORIGINS } from "./auth.js";
 import { handleAI, monthStart, schema } from "./ai.js";
-import { handleAccounts } from "./cuentas.js";
+import { handleAccounts, isOwner } from "./cuentas.js";
+import { handlePayNotice, handlePays } from "./planes.js";
 import { handleLyrics } from "./oido.js";
 import { handleStage } from "./escenario.js";
 import { handleReview } from "./revision.js";
@@ -219,11 +222,19 @@ export default {
       }
     }
 
+    // El aviso de pago lo manda Autopilot, no un navegador: no hay sesión ni origen, manda la firma.
+    if (url.pathname === "/api/pagos/autopilot") {
+      try { const r = await handlePayNotice(request, env); return new Response(JSON.stringify(r.body), { status: r.status, headers: { "Content-Type": "application/json" } }); }
+      catch (e) { console.error("Pagos", e && e.name); return new Response('{"error":"interno"}', { status: 500, headers: { "Content-Type": "application/json" } }); }
+    }
+
     // Cuentas y permisos: solo desde la página del estudio y solo el dueño.
-    if (url.pathname === "/api/cuentas") {
+    if (url.pathname === "/api/cuentas" || url.pathname === "/api/cuentas/pagos") {
       if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
       try {
-        const session = await requireSession(request, env), r = await handleAccounts(request, env, session && session.user, { since: monthStart(Date.now()), schema });
+        const session = await requireSession(request, env), user = session && session.user;
+        if (url.pathname === "/api/cuentas/pagos") { const r = !user ? { status: 401, body: { error: "sin_sesion" } } : !isOwner(env, user) ? { status: 403, body: { error: "solo_dueno" } } : await handlePays(request, env, user); return json(r.body, r.status, request); }
+        const r = await handleAccounts(request, env, user, { since: monthStart(Date.now()), schema });
         return json(r.body, r.status, request);
       } catch (e) {
         console.error("Cuentas", e && e.name);
