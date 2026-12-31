@@ -10,6 +10,7 @@
 //   GET, PUT /api/escenario/:id/audio y /portada
 //   POST   /api/escenario/:id/aplauso, /oida y /reporte -> sin cuenta
 //
+// «Todos» necesita la revisión del estudio (src/revision.js): mientras tanto la canción solo se abre con su enlace.
 // Quién la ve: «todos» sale en la página de la persona; «link», solo con el enlace; «yo», solo su dueño.
 // Descubrir está cerrado hasta que la variable STAGE_OPEN valga "si": mientras tanto cada quien ve ahí solo lo suyo.
 // STUDIO_STAGE_ADMINS (secreto): los correos que ven los reportes y pueden retirar canciones, separados por coma.
@@ -19,9 +20,9 @@ const MB = 1024 * 1024;
 export const LIMITS = { audio: 25 * MB, cover: 2 * MB, songs: 60, person: 500 * MB, all: 8192 * MB, words: 150000, perIp: 30, reports: 3 };
 const SEES = ["letra", "video", "portada"], WHO = ["todos", "link", "yo"], ID = /^[A-Za-z0-9_-]{16,24}$/, DEVICE = /^[a-f0-9-]{36}$/;
 
-const code = () => { let s = ""; for (const b of crypto.getRandomValues(new Uint8Array(12))) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_"); };
-const text = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0, max);
-const line = (v, max) => text(v, max * 2).replace(/\s+/g, " ").slice(0, max);
+export const code = () => { let s = ""; for (const b of crypto.getRandomValues(new Uint8Array(12))) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_"); };
+export const text = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0, max);
+export const line = (v, max) => text(v, max * 2).replace(/\s+/g, " ").slice(0, max);
 const no = (status, error) => ({ status, body: { error } });
 const ok = (body) => ({ status: 200, body });
 
@@ -54,7 +55,7 @@ export function cleanWords(list) {
   for (const l of list.slice(0, 400)) { const p = (Array.isArray(l?.p) ? l.p : []).slice(0, 40).map((x) => (Array.isArray(x) ? [line(x[0], 60), num(x[1]), num(x[2])] : ["", 0, 0])).filter((x) => x[0]); if (p.length) out.push(l.w ? { p, w: 1 } : { p }); }
   return JSON.stringify(out).length > LIMITS.words ? [] : out;
 }
-const cleanArt = (a) => { const w = (v) => (/^[a-z]{2,20}$/.test(v || "") ? v : ""), o = { escena: w(a?.escena), colores: w(a?.colores), semilla: Math.abs(Math.trunc(Number(a?.semilla) || 0)) % 4294967296 }; return o.escena && o.colores ? o : null; };
+export const cleanArt = (a) => { const w = (v) => (/^[a-z]{2,20}$/.test(v || "") ? v : ""), o = { escena: w(a?.escena), colores: w(a?.colores), semilla: Math.abs(Math.trunc(Number(a?.semilla) || 0)) % 4294967296 }; return o.escena && o.colores ? o : null; };
 
 /** Los datos de una canción, limpios. Lanza el código de lo que falta. */
 export function cleanSong(b) {
@@ -64,7 +65,7 @@ export function cleanSong(b) {
 }
 
 const ready = new WeakSet();
-async function schema(db) {
+export async function schema(db) {
   if (ready.has(db)) return;
   for (const q of [
     `CREATE TABLE IF NOT EXISTS stage_people (user_id TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, about TEXT, channel TEXT, feed TEXT, feed_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
@@ -73,6 +74,8 @@ async function schema(db) {
     `CREATE INDEX IF NOT EXISTS stage_songs_user ON stage_songs (user_id, created_at)`, `CREATE INDEX IF NOT EXISTS stage_songs_who ON stage_songs (who, created_at)`,
     `CREATE TABLE IF NOT EXISTS stage_marks (song_id TEXT NOT NULL, kind TEXT NOT NULL, device TEXT NOT NULL, ip TEXT NOT NULL, note TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (song_id, kind, device))`
   ]) await db.prepare(q).run();
+  // rev: 0 en revisión, 1 aprobada, 2 con recomendaciones, 3 por arreglar, 4 no va con nosotros. Solo cuenta para «todos».
+  for (const c of ["rev INTEGER NOT NULL DEFAULT 0", "review TEXT", "reviewer TEXT", "rev_at INTEGER"]) try { await db.prepare("ALTER TABLE stage_songs ADD COLUMN " + c).run(); } catch (_) { /* ya estaba */ }
   ready.add(db);
 }
 
@@ -82,12 +85,12 @@ const isAdmin = (env, user) => !!user && String(env.STUDIO_STAGE_ADMINS || "").t
 /** Lo que se le manda a la pantalla. Lo privado (fuente, reportes, si ya subió) solo a su dueño. */
 function show(r, user, clapped) {
   const o = { id: r.id, title: r.title, author: r.author || r.person || "", artist: r.person_id || null, artistName: r.person || "", genre: r.genre || "", story: r.story || "", looks: r.looks || "", see: r.see, video: r.video || "", art: parse(r.art, null), dur: r.dur, claps: r.claps, plays: r.plays, audio: !!r.audio_key, cover: r.cover_key ? r.updated_at : 0, at: r.created_at, clapped: !!clapped };
-  return user && user.id === r.user_id ? { ...o, mine: true, who: r.who, source: r.source || "", ready: onStage(r), hidden: !!r.hidden } : o;
+  return user && user.id === r.user_id ? { ...o, mine: true, who: r.who, source: r.source || "", ready: onStage(r), hidden: !!r.hidden, ...(r.who === "todos" ? { rev: r.rev, answer: r.rev ? (({ message, notes }) => ({ message, notes }))(parse(r.review, {})) : null } : {}) } : o;
 }
 const FULL = "SELECT s.*, p.name AS person, p.id AS person_id FROM stage_songs s LEFT JOIN stage_people p ON p.user_id = s.user_id";
 const SOUNDS = "(s.audio_key IS NOT NULL OR s.see = 'video')";
 
-async function person(db, user, now) {
+export async function person(db, user, now) {
   const get = () => db.prepare("SELECT * FROM stage_people WHERE user_id = ?").bind(user.id).first(), p = await get(); if (p) return p;
   await db.prepare("INSERT OR IGNORE INTO stage_people (user_id, id, name, created_at) VALUES (?, ?, ?, ?)").bind(user.id, code(), line(user.name, 60) || "Artista", now).run(); return get();
 }
@@ -98,7 +101,7 @@ export function rangeOf(header, size) {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header || ""); if (!m || (!m[1] && !m[2])) return null;
   const from = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), to = m[1] && m[2] ? Math.min(size - 1, Number(m[2])) : size - 1; return from >= size || from > to ? "mal" : { offset: from, length: to - from + 1 };
 }
-async function giveFile(env, request, key, type, size) {
+export async function giveFile(env, request, key, type, size) {
   const r = rangeOf(request.headers.get("range"), size); if (r === "mal") return { status: 416, stream: null, headers: { "Content-Range": "bytes */" + size } };
   const f = await env.MEDIA.get(key, r ? { range: r } : undefined); if (!f) return no(404, "no_esta");
   const headers = { "Content-Type": type, "Accept-Ranges": "bytes", "Content-Length": String(r ? r.length : size), "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" };
@@ -121,7 +124,7 @@ async function videos(env, p, now, fetcher) {
   await env.DB.prepare("UPDATE stage_people SET feed = ?, feed_at = ? WHERE user_id = ?").bind(JSON.stringify(list), list.length ? now : now - 3300e3, p.user_id).run(); return list; // si falló, se intenta otra vez en cinco minutos
 }
 
-const body = async (request) => { if (Number(request.headers.get("content-length")) > 400000) throw "pedido"; const t = await request.text(); if (t.length > 400000) throw "pedido"; try { return JSON.parse(t) || {}; } catch (_) { throw "pedido"; } };
+export const body = async (request) => { if (Number(request.headers.get("content-length")) > 400000) throw "pedido"; const t = await request.text(); if (t.length > 400000) throw "pedido"; try { return JSON.parse(t) || {}; } catch (_) { throw "pedido"; } };
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].slice(0, 12).map((x) => x.toString(16).padStart(2, "0")).join("");
 
 export async function handleStage(request, env, user, deps = {}) {
@@ -136,7 +139,7 @@ async function route(request, env, user, deps) {
   if (!id) {
     if (way === "GET") {
       const open = env.STAGE_OPEN === "si"; if (!open && !user) return ok({ open, songs: [] });
-      const q = `${FULL} WHERE s.who = 'todos' AND s.hidden = 0 AND ${SOUNDS} ${open ? "" : "AND s.user_id = ?"} ORDER BY s.created_at DESC LIMIT 60`, { results } = await (open ? db.prepare(q) : db.prepare(q).bind(user.id)).all(); return ok({ open, songs: await many(results) });
+      const q = `${FULL} WHERE s.who = 'todos' AND s.hidden = 0 AND ${SOUNDS} AND (${open ? "s.rev IN (1, 2) OR " : ""}s.user_id = ?) ORDER BY s.created_at DESC LIMIT 60`, { results } = await db.prepare(q).bind(user ? user.id : "").all(); return ok({ open, songs: await many(results) });
     }
     if (way !== "POST") return no(405, "metodo"); if (!user) return no(401, "sin_sesion"); const s = cleanSong(await body(request)), n = code(); await person(db, user, now);
     const r = await db.prepare(`INSERT INTO stage_songs (id, user_id, source, title, author, genre, story, looks, see, who, video, art, words, dur, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15 WHERE (SELECT COUNT(*) FROM stage_songs WHERE user_id = ?2) < ?16`)
@@ -155,7 +158,7 @@ async function route(request, env, user, deps) {
   if (id === "artista") {
     if (way !== "GET") return no(405, "metodo"); if (!ID.test(sub || "")) return no(404, "no_esta"); const p = await db.prepare("SELECT * FROM stage_people WHERE id = ?").bind(sub).first(); if (!p) return no(404, "no_esta");
     if (more === "videos") return ok({ videos: await videos(env, p, now, deps.fetch || fetch) });
-    const { results } = await db.prepare(`${FULL} WHERE s.user_id = ? AND s.who = 'todos' AND s.hidden = 0 AND ${SOUNDS} ORDER BY s.created_at DESC`).bind(p.user_id).all(); return ok({ person: card(p), songs: await many(results) });
+    const { results } = await db.prepare(`${FULL} WHERE s.user_id = ? AND s.who = 'todos' AND s.hidden = 0 AND s.rev IN (1, 2) AND ${SOUNDS} ORDER BY s.created_at DESC`).bind(p.user_id).all(); return ok({ person: card(p), songs: await many(results) });
   }
 
   if (!ID.test(id)) return no(404, "no_esta"); const r = await db.prepare(FULL + " WHERE s.id = ?").bind(id).first(), mine = !!r && !!user && r.user_id === user.id;
@@ -166,18 +169,20 @@ async function route(request, env, user, deps) {
     if (way === "DELETE") { if (!mine && !admin) return no(403, "ajena"); await env.MEDIA.delete([r.audio_key, r.cover_key].filter(Boolean)); await db.prepare("DELETE FROM stage_marks WHERE song_id = ?").bind(id).run(); await db.prepare("DELETE FROM stage_songs WHERE id = ?").bind(id).run(); return ok({ ok: true }); }
     if (way !== "PUT") return no(405, "metodo");
     if (admin && !mine) { const b = await body(request); await db.prepare("UPDATE stage_songs SET hidden = ? WHERE id = ?").bind(b.hidden ? 1 : 0, id).run(); if (!b.hidden) { await db.prepare("DELETE FROM stage_marks WHERE song_id = ? AND kind = 'reporte'").bind(id).run(); await db.prepare("UPDATE stage_songs SET reports = 0 WHERE id = ?").bind(id).run(); } return ok({ ok: true }); }
-    if (!mine) return no(403, "ajena"); const b = await body(request), s = cleanSong(b), words = s.see === "letra" && b.words === undefined ? r.words : JSON.stringify(s.words);
-    await db.prepare("UPDATE stage_songs SET title = ?, author = ?, genre = ?, story = ?, looks = ?, see = ?, who = ?, video = ?, art = ?, words = ?, dur = ?, updated_at = ? WHERE id = ?").bind(s.title, s.author, s.genre, s.story, s.looks, s.see, s.who, s.video, s.art && JSON.stringify(s.art), words, s.dur || r.dur, now, id).run(); return ok({ id });
+    if (!mine) return no(403, "ajena"); const b = await body(request), s = cleanSong(b), words = s.see === "letra" && b.words === undefined ? r.words : JSON.stringify(s.words), art = s.art && JSON.stringify(s.art);
+    const same = [[s.title, r.title], [s.author, r.author], [s.genre, r.genre], [s.story, r.story], [s.looks, r.looks], [s.see, r.see], [s.video, r.video], [art, r.art], [words, r.words]].every(([a, b]) => (a || "") === (b || "")); // cambió algo de lo que se revisó: se revisa otra vez
+    await db.prepare("UPDATE stage_songs SET title = ?, author = ?, genre = ?, story = ?, looks = ?, see = ?, who = ?, video = ?, art = ?, words = ?, dur = ?, rev = ?, updated_at = ? WHERE id = ?").bind(s.title, s.author, s.genre, s.story, s.looks, s.see, s.who, s.video, art, words, s.dur || r.dur, same ? r.rev : 0, now, id).run(); return ok({ id });
   }
   if (sub === "audio" || sub === "portada") {
     const [key, type, size, max, sniff] = sub === "audio" ? ["audio_key", "audio_type", "audio_size", LIMITS.audio, audioType] : ["cover_key", "cover_type", "cover_size", LIMITS.cover, imageType];
     if (way === "GET") return r[key] ? giveFile(env, request, r[key], r[type], r[size]) : no(404, "no_esta");
-    if (way === "DELETE" && mine && sub === "portada") { if (r[key]) await env.MEDIA.delete(r[key]); await db.prepare("UPDATE stage_songs SET cover_key = NULL, cover_size = 0, updated_at = ? WHERE id = ?").bind(now, id).run(); return ok({ ok: true }); }
+    if (way === "DELETE" && mine && sub === "portada") { if (r[key]) await env.MEDIA.delete(r[key]); await db.prepare("UPDATE stage_songs SET cover_key = NULL, cover_size = 0, rev = 0, updated_at = ? WHERE id = ?").bind(now, id).run(); return ok({ ok: true }); }
     if (way !== "PUT") return no(405, "metodo"); if (!mine) return no(403, "ajena"); if (Number(request.headers.get("content-length")) > max) return no(413, "muy_grande");
     const file = await request.arrayBuffer(); if (file.byteLength > max) return no(413, "muy_grande"); const kind = sniff(file); if (!kind) return no(400, "archivo");
     const used = await db.prepare("SELECT COALESCE(SUM(audio_size + cover_size), 0) AS a, COALESCE(SUM(CASE WHEN user_id = ? THEN audio_size + cover_size END), 0) AS mine FROM stage_songs").bind(user.id).first(), grow = file.byteLength - (r[size] || 0);
     if (used.mine + grow > LIMITS.person) return no(409, "sin_espacio"); if (used.a + grow > LIMITS.all) return no(409, "lleno");
-    const k = `escenario/${id}/${sub}-${code()}`; await env.MEDIA.put(k, file, { httpMetadata: { contentType: kind } }); await db.prepare(`UPDATE stage_songs SET ${key} = ?, ${type} = ?, ${size} = ?, updated_at = ? WHERE id = ?`).bind(k, kind, file.byteLength, now, id).run(); if (r[key]) await env.MEDIA.delete(r[key]); return ok({ ok: true });
+    if (r[key] && r[size] === file.byteLength) { const old = await env.MEDIA.get(r[key]), a = old && new Uint8Array(await new Response(old.body).arrayBuffer()), b = new Uint8Array(file); if (a && a.length === b.length && a.every((x, i) => x === b[i])) return ok({ ok: true }); } // es el mismo archivo: no hay nada que revisar otra vez
+    const k = `escenario/${id}/${sub}-${code()}`; await env.MEDIA.put(k, file, { httpMetadata: { contentType: kind } }); await db.prepare(`UPDATE stage_songs SET ${key} = ?, ${type} = ?, ${size} = ?, rev = 0, updated_at = ? WHERE id = ?`).bind(k, kind, file.byteLength, now, id).run(); if (r[key]) await env.MEDIA.delete(r[key]); return ok({ ok: true });
   }
   if (way !== "POST" || !["aplauso", "oida", "reporte"].includes(sub)) return no(404, "no_esta");
   if (!device) return no(400, "pedido"); const b = await body(request), ip = await hash((env.BETTER_AUTH_SECRET || "") + "|" + (request.headers.get("cf-connecting-ip") || ""));

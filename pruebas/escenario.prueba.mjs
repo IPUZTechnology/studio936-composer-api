@@ -8,6 +8,8 @@ const dev = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0"), mp3
 const env = (x = {}) => ({ DB: base(), MEDIA: almacen(), STUDIO_STAGE_ADMINS: "jefe@ejemplo.com", BETTER_AUTH_SECRET: "valor-inventado", ...x });
 const go = (e, way, path, user, data, { ip = "1.1.1.1", headers = {}, ...deps } = {}) => handleStage(new Request("https://x/api/escenario" + path, { method: way, headers: { "cf-connecting-ip": ip, ...headers }, ...(data !== undefined ? { body: data instanceof Uint8Array ? data : JSON.stringify(data) } : {}) }), e, user, { now: () => NOW, ...deps });
 const song = (x = {}) => ({ title: "Calle nueve", author: "Ana", genre: "Funk", see: "letra", who: "todos", mine: true, art: { escena: "ciudad", colores: "neon", semilla: 5 }, words: [{ p: [["Hola", 1, 1.5], ["luna", 1.5, 2]] }], dur: 60, source: "audios:a1", ...x });
+// Lo que está para todos necesita la revisión del estudio (pruebas/revision.prueba.mjs).
+const aprueba = (e) => e.DB.raw.exec("UPDATE stage_songs SET rev = 1");
 const up = async (e, x, user = ana, audio = true) => { const r = await go(e, "POST", "", user, song(x)); assert.equal(r.status, 200, JSON.stringify(r.body)); if (audio) assert.equal((await go(e, "PUT", "/" + r.body.id + "/audio", user, mp3())).status, 200); return r.body.id; };
 
 test("se sube, se ve con el enlace y suena sin cuenta", async () => {
@@ -28,10 +30,10 @@ test("nadie toca lo de otra persona", async () => {
   assert.equal((await go(e, "POST", "", null, song())).status, 401); assert.equal((await go(e, "GET", "/mio", null)).status, 401); assert.equal((await go(e, "GET", "/" + id, null)).body.song.title, "Calle nueve");
 });
 test("la página de una persona muestra solo lo que puso para todos", async () => {
-  const e = env(); await up(e, { title: "A" }); await up(e, { title: "B", who: "link" }); await up(e, { title: "C", who: "yo" }); const p = (await go(e, "GET", "/mio", ana)).body.person, r = await go(e, "GET", "/artista/" + p.id, null); assert.deepEqual(r.body.songs.map((s) => s.title), ["A"]); assert.deepEqual(Object.keys(r.body.person).sort(), ["about", "channel", "id", "name"]); assert.equal((await go(e, "GET", "/artista/AAAAAAAAAAAAAAAA", null)).status, 404);
+  const e = env(); await up(e, { title: "A" }); await up(e, { title: "B", who: "link" }); await up(e, { title: "C", who: "yo" }); aprueba(e); const p = (await go(e, "GET", "/mio", ana)).body.person, r = await go(e, "GET", "/artista/" + p.id, null); assert.deepEqual(r.body.songs.map((s) => s.title), ["A"]); assert.deepEqual(Object.keys(r.body.person).sort(), ["about", "channel", "id", "name"]); assert.equal((await go(e, "GET", "/artista/AAAAAAAAAAAAAAAA", null)).status, 404);
 });
 test("Descubrir está cerrado hasta que se abra", async () => {
-  const e = env(); await up(e); await up(e, { title: "De Leo" }, leo); assert.deepEqual((await go(e, "GET", "", null)).body, { open: false, songs: [] }); assert.deepEqual((await go(e, "GET", "", ana)).body.songs.map((s) => s.title), ["Calle nueve"]); e.STAGE_OPEN = "si"; assert.equal((await go(e, "GET", "", null)).body.songs.length, 2);
+  const e = env(); await up(e); await up(e, { title: "De Leo" }, leo); aprueba(e); assert.deepEqual((await go(e, "GET", "", null)).body, { open: false, songs: [] }); assert.deepEqual((await go(e, "GET", "", ana)).body.songs.map((s) => s.title), ["Calle nueve"]); e.STAGE_OPEN = "si"; assert.equal((await go(e, "GET", "", null)).body.songs.length, 2);
 });
 test("un aplauso por equipo, y se puede quitar", async () => {
   const e = env(), id = await up(e), a = (n, on, ip) => go(e, "POST", "/" + id + "/aplauso?yo=" + dev(n), null, { on }, { ip }); assert.equal((await a(1)).body.claps, 1); assert.equal((await a(1)).body.claps, 1); assert.equal((await a(2)).body.claps, 2); assert.equal((await go(e, "GET", "/" + id + "?yo=" + dev(1), null)).body.song.clapped, true); assert.equal((await go(e, "GET", "/" + id + "?yo=" + dev(9), null)).body.song.clapped, false);
