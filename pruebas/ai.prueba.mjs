@@ -69,3 +69,16 @@ test("lo que llega se revisa", async () => {
   assert.equal((await go(env(), { task: "melodia", prompt: "x".repeat(24001) })).status, 413);
   assert.deepEqual(readJson('```json\n{"a":1}\n```'), { a: 1 }); assert.throws(() => readJson("5")); assert.equal(routeFor(env(), "bateria").length, 2);
 });
+test("Calíope responde con su cuaderno guardado, su forma y sin respaldo", async () => {
+  const buena = JSON.stringify({ texto: "Bájala.", oficio: "produccion", cambios: [{ accion: "velocidad", parte: "", compas: 0, nota: 0, valor: "88" }], senala: [], tema: "" }), C = { task: "caliope", prompt: "CANCIÓN…" };
+  const e = env(), n = net(() => J({ id: "m", type: "message", role: "assistant", content: [{ type: "text", text: buena }], stop_reason: "end_turn", usage: { input_tokens: 2000, cache_read_input_tokens: 8000, output_tokens: 800 } })), r = await go(e, C, n), b = n.calls[0].body;
+  assert.equal(r.status, 200); assert.equal(r.body.data.cambios[0].valor, "88"); assert.equal(r.body.credits.spent, 2); // (2000 + 400)·2 + 800·10 = 12.800
+  assert.equal(b.model, "claude-sonnet-5-6"); assert.deepEqual(b.system[0].cache_control, { type: "ephemeral" }); assert.match(b.system[0].text, /Eres Calíope/); assert.equal(b.output_config.format.type, "json_schema"); assert.equal(b.output_config.effort, "medium");
+  const mal = net(() => claude(buena, "schema_enforcement_failed"), () => openai(buena)), z = await go(env(), C, mal); assert.equal(z.status, 502); assert.deepEqual(mal.calls.map((c) => c.c), ["claude"]);
+  assert.equal((await go(env({ STUDIO_ANTHROPIC_API_KEY: "" }), C)).status, 503); assert.ok(!(await go(env({ STUDIO_ANTHROPIC_API_KEY: "" }))).body.tasks.includes("caliope"));
+});
+test("el cuaderno de Calíope no lleva marcas ni secretos, y su forma es estricta", async () => {
+  const { CUADERNO, FORMA, ACCIONES, BOTONES } = await import("../src/caliope.js"); assert.ok(!/undefined|sk-|@\w+\.\w/.test(CUADERNO)); assert.ok(CUADERNO.length < 40000, String(CUADERNO.length));
+  for (const b of BOTONES) assert.ok(CUADERNO.includes(b), b); for (const a of ACCIONES) assert.ok(CUADERNO.includes(a), a);
+  const ve = (o) => { if (o.type === "object") { assert.equal(o.additionalProperties, false); assert.deepEqual(o.required, Object.keys(o.properties)); Object.values(o.properties).forEach(ve); } if (o.items) ve(o.items); }; ve(FORMA);
+});

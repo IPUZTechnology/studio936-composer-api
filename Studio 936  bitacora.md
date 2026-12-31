@@ -188,3 +188,11 @@ git push                    # dispara el despliegue automático también
 - **Secreto nuevo (lo carga el Owner):** `STUDIO_ROEX_API_KEY`. Sin él, el Estudio sigue completo con su propio máster.
 - Se crea sola la tabla `motor_jobs`; los másteres quedan en R2, en `motor/`, y se borran a los 30 días cuando esa persona pide otra muestra.
 - Prueba: `npm test`. **Sin probar:** RoEx de verdad (falta la cuenta) y cómo suena.
+
+## Calíope, la ayudante del estudio (31 dic 2026, sin publicar)
+
+- Tarea nueva de `/ai`: `caliope`, con Claude Sonnet 5.6. Recibe la canción (acordes, notas, letra y medidas) y devuelve un consejo, los cambios que propone y los botones que señala. No cambia nada: el estudio revisa cada idea y pide el sí.
+- `src/caliope.js`: cómo habla, su cuaderno de oficio, la lista cerrada de acciones y botones, y la forma exacta de la respuesta. `src/cuaderno-estudio.js` se genera desde el estudio con `node herramientas/caliope-cuaderno.mjs`; no se edita a mano.
+- El cuaderno va guardado en caché para que cueste menos. Usa los mismos permisos, créditos y tope mensual de las demás tareas. Si falla, no cobra, y no pasa a otro modelo.
+- Pruebas: `npm test`, 61 bien. **Sin probar:** respuestas de la IA real (aquí no hay clave) y el costo real por respuesta.
+- Orden al publicar: primero este servidor, después el estudio.
