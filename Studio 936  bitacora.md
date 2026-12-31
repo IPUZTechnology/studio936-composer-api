@@ -181,7 +181,7 @@ git push                    # dispara el despliegue automático también
 - `GET /api/ai` ahora dice `canales` en `tasks` y `owner` si es el dueño. Se publica antes que el estudio.
 - Prueba: `npm test`. **Sin probar:** la base real.
 
-### El motor profesional del Estudio (31 dic 2026, sin publicar)
+### El motor profesional del Estudio (31 dic 2026, publicado)
 
 - `/api/motor` (`src/motor.js`): recibe la mezcla, le pide a RoEx una muestra de 30 segundos y, si se escoge, la versión completa. La clave nunca llega al navegador, y a RoEx no le llega quién es la persona ni el nombre de la canción.
 - La muestra no gasta saldo, pero RoEx pide tener algo. Topes: 6 muestras por persona y 60 en total cada día. La completa cuesta 220 créditos (cerca de 2,20 dólares): solo la pide el dueño mientras no haya cobros, se paga una sola vez aunque falle la descarga, y hay tope de 30 al mes.
