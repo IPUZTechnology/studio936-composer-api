@@ -271,6 +271,14 @@ git push                    # dispara el despliegue automático también
 - **Este servidor no le pide el retiro a Too Lost:** no se encontró documentado cómo hacerlo desde su API. `Too.out` trae los pasos de su ayuda y el dueño lo hace en su página. Por confirmar con ellos.
 - Orden al publicar: primero este servidor, después el estudio.
 
+## Nada se pierde (1 ene 2027, publicada con el sí del Owner)
+
+- `PUT /api/compositions/:id?base=<updated>`: si otro equipo la cambió antes, responde 409 `cambio` y no guarda. Sin `base` se porta como antes, para las páginas que sigan abiertas. Devuelve `updated`.
+- Papelera de grabaciones: columna nueva `gone_at` en `tracks` (se crea sola). `DELETE /api/tracks/:id` la manda ahí 30 días; `?ya=1` la borra de verdad; `POST /api/tracks/:id/vuelve` la saca. Lo que una canción usa no se borra. Mientras está en la papelera cuenta en el espacio.
+- `GET /api/tracks` sin `compositionId` las lista todas: con eso el estudio confirma que lo que dice «en la nube» está de verdad, y si falta lo vuelve a subir.
+- `/api/nube` recibe cuatro clases más: `pedal`, `sonido`, `caja` y `looper`.
+- Sin secretos nuevos. Pruebas: `npm test`. **Sin probar:** la cuenta real de Cloudflare. Orden: primero este servidor, después el estudio.
+
 ## Lo que la persona aceptó, y borrar su cuenta (1 ene 2027)
 
 - **`src/cuenta.js`** (`/api/cuenta`): guarda el sí a los términos y a la privacidad (`legal_yes`: texto, versión, huella y fecha del servidor; no se cambia) y borra una cuenta completa con la contraseña, con 10 intentos cada 15 minutos.
