@@ -18,7 +18,7 @@
 // Al artista le llega la respuesta, los comentarios y las notas; no las cuatro preguntas internas ni quién respondió.
 
 import { isOwner } from "./cuentas.js";
-import { inStores } from "./tiendas.js";
+import { inStores, outsWaiting } from "./tiendas.js";
 import { schema as stageSchema, code, text, line, body, giveFile, cleanWords, cleanArt, imageType, person } from "./escenario.js";
 
 const MB = 1024 * 1024;
@@ -124,8 +124,8 @@ async function route(request, env, user, now) {
 // ── El equipo ──
 const STAGE = "SELECT s.*, p.name AS person, p.id AS person_id, p.about FROM stage_songs s LEFT JOIN stage_people p ON p.user_id = s.user_id", LIVE = "s.who = 'todos' AND s.hidden = 0 AND (s.audio_key IS NOT NULL OR s.see = 'video')";
 const TEAM = "SELECT r.id, r.user_id, r.n AS now, v.*, p.name AS person, p.id AS person_id, p.about FROM releases r JOIN release_versions v ON v.release_id = r.id LEFT JOIN stage_people p ON p.user_id = r.user_id";
-/** Cuántas canciones esperan respuesta del equipo. */
-export async function pending(db) { await schema(db); return (await db.prepare(`SELECT (SELECT COUNT(*) FROM release_versions WHERE state = 'revision') + (SELECT COUNT(*) FROM stage_songs s WHERE ${LIVE} AND s.rev = 0) AS n`).first()).n; }
+/** Cuántas canciones esperan algo del equipo: una respuesta, o que las retiren de las tiendas. */
+export async function pending(db) { await schema(db); return (await db.prepare(`SELECT (SELECT COUNT(*) FROM release_versions WHERE state = 'revision') + (SELECT COUNT(*) FROM stage_songs s WHERE ${LIVE} AND s.rev = 0) AS n`).first()).n + await outsWaiting(db); }
 async function queue(request, env, user, now, kind, id, see) {
   const db = env.DB, way = request.method; if (!kind) {
     if (way !== "GET") return no(405, "metodo"); const past = see === "respondidas";
