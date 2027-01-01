@@ -271,7 +271,7 @@ git push                    # dispara el despliegue automático también
 - **Este servidor no le pide el retiro a Too Lost:** no se encontró documentado cómo hacerlo desde su API. `Too.out` trae los pasos de su ayuda y el dueño lo hace en su página. Por confirmar con ellos.
 - Orden al publicar: primero este servidor, después el estudio.
 
-## Lo que la persona aceptó, y borrar su cuenta (1 ene 2027, en borrador)
+## Lo que la persona aceptó, y borrar su cuenta (1 ene 2027)
 
 - **`src/cuenta.js`** (`/api/cuenta`): guarda el sí a los términos y a la privacidad (`legal_yes`: texto, versión, huella y fecha del servidor; no se cambia) y borra una cuenta completa con la contraseña, con 10 intentos cada 15 minutos.
 - **Qué borra:** usuario, sesiones, códigos, composiciones, grabaciones, Mi nube, Escenario, revisión, másteres, permisos y los archivos en R2. El gasto de IA queda sin dueño, porque suma en el tope del mes.
