@@ -196,3 +196,13 @@ git push                    # dispara el despliegue automático también
 - El cuaderno va guardado en caché para que cueste menos. Usa los mismos permisos, créditos y tope mensual de las demás tareas. Si falla, no cobra, y no pasa a otro modelo.
 - Pruebas: `npm test`, 61 bien. **Sin probar:** respuestas de la IA real (aquí no hay clave) y el costo real por respuesta.
 - Orden al publicar: primero este servidor, después el estudio.
+
+## Lo de los dueños (1 ene 2027, sin publicar)
+
+- `/api/duenos` (`src/duenos.js`), solo para quien esté en `STUDIO_OWNERS`: lo que espera, las conexiones, el gasto del mes, el tope y los planes. De cada clave solo dice si está puesta; su valor nunca sale de Cloudflare.
+- `src/ajustes.js`: qué servicios están prendidos, el tope del mes y qué trae cada plan. Se guarda en la tabla `studio_settings`, que se crea sola. Lo que nadie ha tocado vale lo de siempre: todo prendido y 10 dólares de tope.
+- `src/conexiones.js`: la lista de servicios. Agregar uno es agregar un renglón.
+- Al apagar un servicio, `/api/ai`, `/api/ai/letra` y `/api/motor` lo dejan de dar de una vez, también a los dueños (`apagada`). Un máster que ya se pagó se puede bajar aunque esté apagado. Separar canales corre en el navegador: apagarlo lo esconde, no lo impide.
+- Los dueños ven los reportes del Escenario sin estar en `STUDIO_STAGE_ADMINS`.
+- Prueba: `npm test`, 72 bien. **Sin probar:** los servicios reales (aquí no hay claves) y la base real.
+- Orden al publicar: primero este servidor, después el estudio.
