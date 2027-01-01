@@ -44,7 +44,8 @@ const WORDS = {
   ya: ["es tu código de Studio 9:36", "Ya tenías una cuenta", "Alguien quiso crear una cuenta con este correo, y ya existe. Si fuiste tú, escribe este código en el estudio: entras a tu cuenta de siempre y te queda la contraseña que acabas de escribir.", "Si no fuiste tú, no hagas nada: tu cuenta y tu contraseña siguen igual."],
   clave: ["es tu código de Studio 9:36", "Crea otra contraseña", "Escribe este código en el estudio para cambiar tu contraseña.", "Si no lo pediste, no hagas nada: tu contraseña sigue igual."],
   confirmar: ["es tu código de Studio 9:36", "Confirma tu correo", "Escribe este código en el estudio para confirmar que este correo es tuyo.", "Si no lo pediste, no hagas nada."],
-  cambio: ["Tu contraseña de Studio 9:36 cambió", "Tu contraseña cambió", "Se creó otra contraseña para tu cuenta, y se cerró la sesión en todos los equipos.", "Si no fuiste tú, entra al estudio y pide otra con «Olvidé mi contraseña»."]
+  cambio: ["Tu contraseña de Studio 9:36 cambió", "Tu contraseña cambió", "Se creó otra contraseña para tu cuenta, y se cerró la sesión en todos los equipos.", "Si no fuiste tú, entra al estudio y pide otra con «Olvidé mi contraseña»."],
+  cerrada: ["Tu cuenta de Studio 9:36 se borró", "Tu cuenta se borró", "Borramos tu cuenta y la música que guardaba en la nube, como lo pediste. Lo que está en tus equipos sigue ahí.", "Quedan solo los pagos y la constancia que la ley pide conservar. Si no fuiste tú, responde a este correo."]
 };
 /** El correo armado: { subject, text, html }. */
 export function letter(kind, code) {

@@ -208,7 +208,9 @@ async function route(request, env, user, deps) {
     const used = await db.prepare("SELECT COALESCE(SUM(audio_size + cover_size), 0) AS a, COALESCE(SUM(CASE WHEN user_id = ? THEN audio_size + cover_size END), 0) AS mine FROM stage_songs").bind(user.id).first(), grow = file.byteLength - (r[size] || 0);
     if (used.mine + grow > LIMITS.person) return no(409, "sin_espacio"); if (used.a + grow > LIMITS.all) return no(409, "lleno");
     if (r[key] && r[size] === file.byteLength) { const old = await env.MEDIA.get(r[key]), a = old && new Uint8Array(await new Response(old.body).arrayBuffer()), b = new Uint8Array(file); if (a && a.length === b.length && a.every((x, i) => x === b[i])) return ok({ ok: true }); } // es el mismo archivo: no hay nada que revisar otra vez
-    const k = `escenario/${id}/${sub}-${code()}`; await env.MEDIA.put(k, file, { httpMetadata: { contentType: kind } }); await db.prepare(`UPDATE stage_songs SET ${key} = ?, ${type} = ?, ${size} = ?, rev = 0, updated_at = ? WHERE id = ?`).bind(k, kind, file.byteLength, now, id).run(); if (r[key]) await env.MEDIA.delete(r[key]); return ok({ ok: true });
+    const k = `escenario/${id}/${sub}-${code()}`; await env.MEDIA.put(k, file, { httpMetadata: { contentType: kind } }); const put = await db.prepare(`UPDATE stage_songs SET ${key} = ?, ${type} = ?, ${size} = ?, rev = 0, updated_at = ? WHERE id = ?`).bind(k, kind, file.byteLength, now, id).run();
+    if (!put.meta.changes) { await env.MEDIA.delete(k); return no(404, "no_esta"); } // la borraron, o se cerró la cuenta, mientras subía
+    if (r[key]) await env.MEDIA.delete(r[key]); return ok({ ok: true });
   }
   if (way !== "POST" || !["aplauso", "oida", "reporte"].includes(sub)) return no(404, "no_esta");
   if (!device) return no(400, "pedido"); const b = await body(request), ip = await hash((env.BETTER_AUTH_SECRET || "") + "|" + (request.headers.get("cf-connecting-ip") || ""));
