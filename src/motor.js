@@ -14,6 +14,7 @@ import { isOwner } from "./cuentas.js";
 import { code, giveFile } from "./escenario.js";
 import { wavInfo } from "./revision.js";
 import { monthStart } from "./ai.js";
+import { settings } from "./ajustes.js";
 
 const BASE = "https://tonn.roexaudio.com", DAY = 864e5, ID = /^[A-Za-z0-9_-]{16,24}$/, WAIT = 10 * 60e3;
 export const TOPS = { size: 95 * 1024 * 1024, day: 6, all: 60, month: 30, keep: 30 * DAY };
@@ -21,6 +22,9 @@ const STYLES = ["ROCK_INDIE", "POP", "ACOUSTIC", "HIPHOP_GRIME", "ELECTRONIC", "
 const no = (status, error) => ({ status, body: { error } }), ok = (body) => ({ status: 200, body }), pick = (v, all, d) => (all.includes(v) ? v : d);
 const TABLE = `CREATE TABLE IF NOT EXISTS motor_jobs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, task TEXT, state TEXT NOT NULL DEFAULT 'espera', at REAL NOT NULL DEFAULT 0, sample_url TEXT,
   full_state TEXT NOT NULL DEFAULT '', full_at INTEGER NOT NULL DEFAULT 0, full_url TEXT, full_key TEXT, full_size INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`;
+
+/** Cuántos másteres completos se han pagado desde ese momento. */
+export async function masters(db, since) { await db.prepare(TABLE).run(); return (await db.prepare("SELECT COUNT(*) AS n FROM motor_jobs WHERE full_url IS NOT NULL AND full_at >= ?").bind(since).first()).n; }
 
 export async function handleMotor(request, env, user, deps = {}) {
   try { return await route(request, env, user, deps.now ? deps.now() : Date.now(), deps.fetch || fetch); } catch (e) { if (e && e.motor) return no(e.status || 502, e.motor); throw e; }
@@ -39,8 +43,8 @@ export async function peek(stream, size, tell) {
 }
 
 async function route(request, env, user, now, get) {
-  if (!user) return no(401, "sin_sesion"); const db = env.DB, url = new URL(request.url), [id, sub] = url.pathname.split("/").slice(3), way = request.method, ready = !!env.STUDIO_ROEX_API_KEY, pay = isOwner(env, user);
-  if (!id) return way === "GET" ? ok({ ready, pay }) : no(405, "metodo"); if (!ready) return no(503, "sin_motor"); await db.prepare(TABLE).run();
+  if (!user) return no(401, "sin_sesion"); const db = env.DB, url = new URL(request.url), [id, sub] = url.pathname.split("/").slice(3), way = request.method, keyed = !!env.STUDIO_ROEX_API_KEY, ready = keyed && (await settings(db)).prendidas.master, pay = isOwner(env, user);
+  if (!id) return way === "GET" ? ok({ ready, pay }) : no(405, "metodo"); if (!keyed || (!ready && id === "muestra")) return no(503, "sin_motor"); await db.prepare(TABLE).run();
 
   if (id === "muestra") {
     if (way !== "POST") return no(405, "metodo"); const size = Number(request.headers.get("content-length")); if (!(size > 1000) || !request.body) return no(400, "archivo"); if (size > TOPS.size) return no(413, "muy_grande");
@@ -70,7 +74,7 @@ async function route(request, env, user, now, get) {
   }
   if (sub !== "completa") return no(404, "no_esta");
   if (way === "GET") return j.full_key ? giveFile(env, request, j.full_key, "audio/wav", j.full_size) : no(409, "espera");
-  if (way !== "POST") return no(405, "metodo"); if (!pay) return no(402, "cobros"); if (j.full_key) return ok({ state: "lista" }); if (j.state !== "lista") return no(409, "espera");
+  if (way !== "POST") return no(405, "metodo"); if (!pay) return no(402, "cobros"); if (j.full_key) return ok({ state: "lista" }); if (j.state !== "lista") return no(409, "espera"); if (!ready && !j.full_url) return no(503, "sin_motor"); // apagado, solo se termina lo ya pagado
   // Solo un pedido a la vez, y con cupo del mes: así un doble clic no se cobra dos veces.
   const mine = await db.prepare("UPDATE motor_jobs SET full_state = 'pide', full_at = ?1 WHERE id = ?2 AND (full_state IN ('', 'cobrada') OR (full_state = 'pide' AND full_at < ?3)) AND (full_url IS NOT NULL OR (SELECT COUNT(*) FROM motor_jobs WHERE full_url IS NOT NULL AND full_at >= ?4) < ?5)").bind(now, id, now - WAIT, monthStart(now), TOPS.month).run();
   if (!mine.meta.changes) { const w = await db.prepare("SELECT full_state FROM motor_jobs WHERE id = ?").bind(id).first(); return w.full_state === "pide" ? ok({ state: "espera" }) : no(409, w.full_state === "vieja" ? "no_esta" : "tope"); }

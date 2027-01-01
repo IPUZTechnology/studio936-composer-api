@@ -13,6 +13,7 @@
 //   *    /api/cuentas      -> quién puede usar la IA y cuánto (src/cuentas.js), solo el dueño
 //
 //   *    /api/cuentas/pagos, POST /api/pagos/autopilot -> los planes pagados (src/planes.js)
+//   *    /api/duenos/*     -> conexiones, gasto, tope y planes (src/duenos.js), solo el dueño
 //
 //   *    /api/escenario/*  -> el Escenario: subir canciones y verlas con su enlace (src/escenario.js)
 //
@@ -44,6 +45,7 @@ import { handleReview } from "./revision.js";
 import { handleMotor } from "./motor.js";
 import { handleSplit } from "./separar.js";
 import { handleStores } from "./tiendas.js";
+import { handleOwners } from "./duenos.js";
 
 function json(data, status = 200, request = null) {
   const origin = request ? request.headers.get("Origin") : null;
@@ -230,6 +232,16 @@ export default {
     if (url.pathname === "/api/pagos/autopilot") {
       try { const r = await handlePayNotice(request, env); return new Response(JSON.stringify(r.body), { status: r.status, headers: { "Content-Type": "application/json" } }); }
       catch (e) { console.error("Pagos", e && e.name); return new Response('{"error":"interno"}', { status: 500, headers: { "Content-Type": "application/json" } }); }
+    // Lo de los dueños: solo desde la página del estudio y solo ellos.
+    if (/^\/api\/duenos(\/|$)/.test(url.pathname)) {
+      if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
+      try {
+        const session = await requireSession(request, env), r = await handleOwners(request, env, session && session.user);
+        return json(r.body, r.status, request);
+      } catch (e) {
+        console.error("Dueños", e && e.name);
+        return json({ error: "interno" }, 500, request);
+      }
     }
 
     // Cuentas y permisos: solo desde la página del estudio y solo el dueño.

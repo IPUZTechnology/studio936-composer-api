@@ -6,7 +6,7 @@ import { handleAI, readJson, routeFor, worstCost, TASKS } from "../src/ai.js";
 // D1 de mentira, sobre SQLite de verdad: las mismas instrucciones que en producción.
 function d1() {
   const db = new DatabaseSync(":memory:");
-  return { raw: db, prepare(sql) { const st = db.prepare(sql); let a = []; return { bind(...v) { a = v; return this; }, async run() { const r = st.run(...a); return { meta: { changes: Number(r.changes) } }; }, async first() { return st.get(...a) || null; } }; } };
+  return { raw: db, prepare(sql) { const st = db.prepare(sql); let a = []; return { bind(...v) { a = v; return this; }, async run() { const r = st.run(...a); return { meta: { changes: Number(r.changes) } }; }, async first() { return st.get(...a) || null; }, async all() { return { results: st.all(...a) }; } }; } };
 }
 const NOW = Date.UTC(2026, 11, 29, 12), user = { id: "u1", email: "Dueno@Ejemplo.com" };
 const env = (x = {}) => ({ DB: d1(), STUDIO_AI_ACCOUNTS: "otro@ejemplo.com, dueno@ejemplo.com", STUDIO_ANTHROPIC_API_KEY: "clave-inventada-a", STUDIO_OPENAI_API_KEY: "clave-inventada-b", ...x });

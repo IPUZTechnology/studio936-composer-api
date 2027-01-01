@@ -1,7 +1,7 @@
 // Studio 936 — Los servicios de afuera que usa el estudio. Lo que muestra «Conexiones», en la Librería de los dueños.
 //
 // Cada uno: id, keys (los secretos que pide; backup: funciona sin ese), ready(env) si no va por claves, built (false: todavía no está hecho),
-// trial (solo para probar) y probe(env, fetch): una prueba que no gasta o casi no gasta; lanza un error si no responde.
+// trial (solo para probar), tasks (con qué nombre queda su gasto en ai_usage, si no es el id) y probe(env, fetch): una prueba que no gasta o casi no gasta; lanza un error si no responde.
 // Agregar un servicio es agregar un renglón. Sus textos y su dibujo van en la pantalla (libreria/src/Duenos.jsx).
 import { probeSplit } from "./separar.js";
 import { Too } from "./toolost.js";
@@ -12,7 +12,7 @@ const openai = (env, get) => ask(get, "https://api.openai.com/v1/models", { head
 
 export const LINKS = [
   { id: "caliope", keys: [{ name: "STUDIO_ANTHROPIC_API_KEY" }], probe: claude },
-  { id: "melodias", any: true, keys: [{ name: "STUDIO_ANTHROPIC_API_KEY" }, { name: "STUDIO_OPENAI_API_KEY", backup: true }], probe: async (env, get) => { if (env.STUDIO_ANTHROPIC_API_KEY) await claude(env, get); if (env.STUDIO_OPENAI_API_KEY) await openai(env, get); } },
+  { id: "melodias", tasks: ["melodia", "bateria"], any: true, keys: [{ name: "STUDIO_ANTHROPIC_API_KEY" }, { name: "STUDIO_OPENAI_API_KEY", backup: true }], probe: async (env, get) => { if (env.STUDIO_ANTHROPIC_API_KEY) await claude(env, get); if (env.STUDIO_OPENAI_API_KEY) await openai(env, get); } },
   { id: "letra", keys: [], ready: (env) => !!env.AI },
   { id: "master", keys: [{ name: "STUDIO_ROEX_API_KEY" }], probe: (env, get) => ask(get, "https://tonn.roexaudio.com/upload", { method: "POST", headers: { "Content-Type": "application/json", "X-API-Key": env.STUDIO_ROEX_API_KEY }, body: JSON.stringify({ filename: "prueba.wav", contentType: "audio/wav" }) }) },
   { id: "separar", keys: [{ name: "STUDIO_MUSICAI_API_KEY" }], probe: probeSplit }, // sin la clave, los dueños y el equipo siguen separando en su equipo, solo para probar
