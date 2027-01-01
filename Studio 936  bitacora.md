@@ -196,3 +196,13 @@ git push                    # dispara el despliegue automático también
 - El cuaderno va guardado en caché para que cueste menos. Usa los mismos permisos, créditos y tope mensual de las demás tareas. Si falla, no cobra, y no pasa a otro modelo.
 - Pruebas: `npm test`, 61 bien. **Sin probar:** respuestas de la IA real (aquí no hay clave) y el costo real por respuesta.
 - Orden al publicar: primero este servidor, después el estudio.
+
+## Mi nube: karaokes, audios y el trabajo del Estudio (1 ene 2027, sin publicar)
+
+- `/api/nube` (`src/nube.js`): guarda por cuenta los karaokes, los audios, los álbumes, las portadas, los enlaces y el trabajo del Estudio. Los archivos van en pedazos de hasta 8 MB con su huella (SHA-256): si se corta el internet sigue donde iba, y lo repetido no se guarda dos veces.
+- Nada se pisa: cada cosa tiene un número de versión, y si otro equipo la cambió antes, el servidor responde `cambio` en lugar de guardar. Lo quitado queda 30 días en una papelera.
+- Topes, en `SPACE`: Gratis 1 GB, Músico 10 GB, Pro 50 GB, y 100 GB entre todos. **Son una propuesta: los decide el Owner.** Las grabaciones de los canales cuentan en el espacio, pero nunca se rechazan.
+- Costo en R2 (leído en developers.cloudflare.com/r2/pricing el 31 dic 2026): US$0,0185 por GB al mes, bajar es gratis y los primeros 10 GB también. Lleno: 2, 19 y 93 centavos de dólar al mes por persona. El tope de 100 GB cuesta menos de 2 dólares al mes.
+- Se crean solas las tablas `cloud_pieces`, `cloud_things` y `cloud_swept`, y la columna `size` en `tracks`. No pide secretos nuevos.
+- Pruebas: `npm test`, 71 bien, y un recorrido completo con el motor local de Cloudflare (D1 y R2). **Sin probar:** la cuenta real de Cloudflare.
+- Orden al publicar: primero este servidor, después el estudio.

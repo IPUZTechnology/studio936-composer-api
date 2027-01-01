@@ -17,6 +17,8 @@
 //   *    /api/revision/*   -> la revisión antes de publicar (src/revision.js), con sesión
 //   *    /api/motor/*      -> el motor profesional del Estudio (src/motor.js), con sesión
 //
+//   *    /api/nube/*       -> Mi nube: karaokes, audios y el trabajo del Estudio (src/nube.js), con sesión
+//
 //   Fase B — Composiciones (requieren sesión activa):
 //   GET    /api/compositions      -> lista TUS composiciones
 //   POST   /api/compositions      -> crea una composición nueva
@@ -37,6 +39,7 @@ import { handleLyrics } from "./oido.js";
 import { handleStage } from "./escenario.js";
 import { handleReview } from "./revision.js";
 import { handleMotor } from "./motor.js";
+import { handleCloud } from "./nube.js";
 
 function json(data, status = 200, request = null) {
   const origin = request ? request.headers.get("Origin") : null;
@@ -94,6 +97,8 @@ async function ensureSchema(env) {
       created_at INTEGER NOT NULL
     )`
   ).run();
+  // Lo que pesa cada grabación, para el espacio de Mi nube (src/nube.js). Las de antes quedan en NULL y se pesan solas.
+  try { await env.DB.prepare("ALTER TABLE tracks ADD COLUMN size INTEGER").run(); } catch (_) {}
 }
 
 // Fase B: helper compartido — confirma que hay sesión activa, o corta con
@@ -227,6 +232,19 @@ export default {
         return json(r.body, r.status, request);
       } catch (e) {
         console.error("Cuentas", e && e.name);
+        return json({ error: "interno" }, 500, request);
+      }
+    }
+
+    // Mi nube es privada: solo responde a la página del estudio, también al leer.
+    if (/^\/api\/nube(\/|$)/.test(url.pathname)) {
+      if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
+      try {
+        await ensureSchema(env); const session = await requireSession(request, env), r = await handleCloud(request, env, session && session.user), h = new Headers(json({}, 200, request).headers);
+        if ("stream" in r) for (const [k, v] of Object.entries(r.headers)) h.set(k, v);
+        return new Response("stream" in r ? r.stream : JSON.stringify(r.body), { status: r.status, headers: h });
+      } catch (e) {
+        console.error("Mi nube", e && e.name);
         return json({ error: "interno" }, 500, request);
       }
     }
@@ -366,11 +384,11 @@ export default {
       const now = Date.now();
       await env.DB.prepare(
         `INSERT INTO tracks
-          (id, user_id, composition_id, section, instrument, label, r2_key, content_type, duration_sec, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          (id, user_id, composition_id, section, instrument, label, r2_key, content_type, duration_sec, created_at, size)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         id, session.user.id, compositionId, section, instrument, label,
-        r2Key, contentType, durationSec, now
+        r2Key, contentType, durationSec, now, audioBuffer.byteLength
       ).run();
 
       return json({ ok: true, id, fileUrl: `/api/tracks/${id}/file` }, 200, request);
