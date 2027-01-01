@@ -14,8 +14,9 @@
 // «Todos» necesita la revisión del estudio (src/revision.js): mientras tanto la canción solo se abre con su enlace.
 // Quién la ve: «todos» sale en la página de la persona; «link», solo con el enlace; «yo», solo su dueño.
 // Descubrir está cerrado hasta que la variable STAGE_OPEN valga "si": mientras tanto cada quien ve ahí solo lo suyo.
-// STUDIO_STAGE_ADMINS (secreto): los correos que ven los reportes y pueden retirar canciones, separados por coma.
+// STUDIO_STAGE_ADMINS (secreto): los correos que ven los reportes y pueden retirar canciones, separados por coma. Los dueños (STUDIO_OWNERS) también.
 // Al público nunca se le muestra el correo ni el número de cuenta de nadie, ni se escriben en los registros.
+import { isOwner } from "./cuentas.js";
 
 const MB = 1024 * 1024;
 export const LIMITS = { audio: 25 * MB, cover: 2 * MB, songs: 60, person: 500 * MB, all: 8192 * MB, words: 150000, perIp: 30, reports: 3, face: 180000 };
@@ -92,9 +93,13 @@ export async function schema(db) {
   ready.add(db);
 }
 
+/** Cuántas canciones tienen reportes. */
+export async function reported(db) { await schema(db); return (await db.prepare("SELECT COUNT(*) AS n FROM stage_songs WHERE reports > 0").first()).n; }
+
 const parse = (t, d) => { try { return JSON.parse(t) ?? d; } catch (_) { return d; } };
 const onStage = (r) => r.see === "video" || !!r.audio_key; // ya tiene qué sonar
-const isAdmin = (env, user) => !!user && String(env.STUDIO_STAGE_ADMINS || "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean).includes(String(user.email || "").toLowerCase());
+// Los dueños del estudio también: es la pantalla «Reportes».
+const isAdmin = (env, user) => isOwner(env, user) || !!user && String(env.STUDIO_STAGE_ADMINS || "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean).includes(String(user.email || "").toLowerCase());
 /** Lo que se le manda a la pantalla. Lo privado (fuente, reportes, si ya subió) solo a su dueño. */
 function show(r, user, clapped) {
   const o = { id: r.id, title: r.title, author: r.author || r.person || "", artist: r.person_id || null, artistName: r.person || "", genre: r.genre || "", story: r.story || "", looks: r.looks || "", see: r.see, video: r.video || "", art: parse(r.art, null), dur: r.dur, claps: r.claps, plays: r.plays, audio: !!r.audio_key, cover: r.cover_key ? r.updated_at : 0, at: r.created_at, clapped: !!clapped };
