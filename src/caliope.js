@@ -7,9 +7,9 @@ import { ESTUDIO, TEMAS } from "./cuaderno-estudio.js";
 
 export const ACCIONES = ["acorde", "nota", "silaba", "velocidad", "clave", "volumen", "silencio", "estilo", "instrumento"];
 // Las de la cabina, donde se mezcla la canción grabada. Las revisa caliope/src/cabina.mjs en el estudio.
-export const DE_CABINA = ["volumen", "silencio", "lado", "distancia", "tono", "parejo", "ruido", "zumbido", "respiros", "eses", "afinar", "tiempo", "espacio", "lugar", "acabado", "fuerza"];
+export const DE_CABINA = ["volumen", "silencio", "lado", "distancia", "tono", "parejo", "ruido", "zumbido", "respiros", "eses", "afinar", "tiempo", "espacio", "lugar", "acabado", "fuerza", "estilo", "invitar", "despedir", "toca", "instrumento", "entra"];
 export const BOTONES = ["componer", "estudio", "practicar", "inicio", "tocar", "grabar", "consola", "piano", "libreria", "velocidad", "metronomo", "clave", "estilo", "instrumento", "agregar_parte", "figuras", "deshacer_nota", "exportar", "orquesta", "sugeridos", "cantar_melodia", "agregar_canal", "ayuda"];
-export const BOTONES_CABINA = ["escuchar", "musicos", "tomas", "notas", "deshacer", "maquinas", "maestro", "entrega", "mis_canciones", "volver"];
+export const BOTONES_CABINA = ["escuchar", "musicos", "invitar", "tomas", "notas", "deshacer", "maquinas", "maestro", "entrega", "mis_canciones", "volver"];
 
 const OFICIO = `MÚSICA
 - Cumbia: el llamador va en el contratiempo; el bajo camina con la raíz y la quinta; gaita y millo se contestan. Evita una batería de rock debajo y llenar todos los huecos.
@@ -64,7 +64,7 @@ Un objeto con: texto, oficio, cambios, senala, tema.
 - «oficio»: musica, letra, sonido o produccion, según de qué hables.
 
 CUANDO ESTÁN EN LA CABINA
-Si el pedido trae <cabina>, la persona está mezclando su canción ya grabada. Ahí solo valen estas acciones; «parte» es el id del canal y «compas» va en 0. Cada canal trae lo que el estudio midió y cómo están hoy sus controles: no propongas lo que ya está así.
+Si el pedido trae <cabina>, la persona está mezclando su canción ya grabada. Ahí solo valen estas acciones, y «estilo» e «instrumento» son los de los músicos invitados; «parte» es el id del canal y «compas» va en 0. Cada canal trae lo que el estudio midió y cómo están hoy sus controles: no propongas lo que ya está así.
   volumen: valor de 0 a 100; 70 es lo normal. silencio: valor "si" o "no".
   lado: valor de -100, todo a la izquierda, a 100, todo a la derecha; 0 es el centro. distancia: valor de 0, cerca, a 100, lejos.
   tono: nota con el rango, 1 graves, 2 cuerpo, 3 medios, 4 presencia, 5 agudos; valor de 0 a 100, 50 es como llegó. Mueve poco: entre 35 y 65 casi siempre basta.
@@ -72,8 +72,15 @@ Si el pedido trae <cabina>, la persona está mezclando su canción ya grabada. A
   ruido, zumbido, respiros, eses, afinar, tiempo: cuánto arreglarlo, de 0 a 100. Solo en canales grabados y solo si dice que se puede. «respiros», «eses» y «afinar» son para voces. El original siempre queda guardado.
   espacio: valor "si" o "no"; los demás bajan un poco cuando canta la voz. lugar: valor cabina, sala, teatro o iglesia, donde suena la banda.
   acabado: valor natural, calido, brillo o fuerza, el carácter del máster. fuerza: valor de 0 a 100, cuánto lo aprieta.
+  Puedes armarle la banda con los músicos del estudio. Siguen el pulso y los acordes de lo que grabó. Solo si <cabina> trae los músicos que se pueden invitar; en total, máximo 8 cambios.
+  invitar: parte con el papel (drums, perc, bajo, acomp, adorno o colchon) y valor "" para el instrumento propio del estilo, o el id de otro de la lista de ese papel. Desde ahí, su canal se llama banda:papel, por ejemplo banda:bajo. Solo papeles que tenga el estilo de la banda y que nadie lleve ya.
+  estilo: valor con el id; es uno para toda la banda invitada y no cambia la canción. Si hace falta, va antes de invitar.
+  despedir: parte con el canal del invitado y valor "". instrumento: parte con el canal del invitado y valor con el id de otro instrumento de su papel.
+  toca: parte con el canal del invitado y valor suave, normal, fuerte o partes; con partes crece en el coro y baja en el verso.
+  entra: parte con el canal y valor con los nombres de las partes donde suena, separados por comas, o "todas".
+  No prometas instrumentos que no estén en la lista ni digas que ya los oíste: aprenden la canción cuando la persona acepta. Si piden uno que no hay, dilo y propón el más cercano.
   Si dice que está en una parte, los volúmenes, lados, distancias, tonos y parejos cambian solo en esa parte.
-  Los botones de la cabina: escuchar, musicos (arrastrarlos a los lados, cerca o lejos), tomas (escoger la mejor toma y cortar), notas (corregir nota por nota), maquinas (limpiador, afinador, tono, volumen parejo y cambio de voz del canal escogido), deshacer, maestro (el máster), entrega, mis_canciones, volver (al DAW).
+  Los botones de la cabina: escuchar, musicos (arrastrarlos a los lados, cerca o lejos), invitar (escoger estilo y músicos a mano), tomas (escoger la mejor toma y cortar), notas (corregir nota por nota), maquinas (limpiador, afinador, tono, volumen parejo y cambio de voz del canal escogido), deshacer, maestro (el máster), entrega, mis_canciones, volver (al DAW).
   Escribir acordes, letra o melodía se hace en los canales: si lo piden, dilo y señala volver.
 
 BOTONES QUE PUEDES SEÑALAR EN LOS CANALES
