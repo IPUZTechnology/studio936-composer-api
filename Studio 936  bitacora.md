@@ -229,3 +229,9 @@ git push                    # dispara el despliegue automático también
 - El cuaderno del estudio ya trae «Empezar una canción».
 - **Pruebas:** `npm test`, 104 bien. **Sin probar:** cómo suenan las voces de verdad y las respuestas de la IA real.
 - **Orden al publicar:** primero este servidor, después el estudio. No hay secretos nuevos.
+
+## Reparto y ganancias (2027-01-01, publicado)
+- **`src/ganancias.js`** (`/api/ganancias`): reportes de la distribuidora, lo que le toca a cada artista y los pagos anotados. Dinero en micro-dólares; el redondeo favorece al artista. Tablas `earn_reports`, `earn_rows` y `earn_payouts`. Las filas de un reporte solo cuentan cuando el reporte quedó guardado.
+- **El reparto:** ajuste `comision` en `studio_settings` (1500 es 15 %), vacío hasta que los dueños lo decidan. El artista lo acepta con `POST /api/tiendas/acepto` y queda fijo por canción en `store_deals`. Sin eso, un envío de verdad responde `sin_reparto`; en el ambiente de pruebas no hace falta.
+- Una canción que está en las tiendas no se borra (`en_tiendas`).
+- **Por confirmar:** el formato del reporte de Too Lost, y si entrega el ISRC o el UPC en cada fila: por ahí se une con la canción. El ISRC se conoce después de pedir «Ver en qué va».

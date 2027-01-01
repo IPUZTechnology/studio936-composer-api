@@ -12,12 +12,12 @@ const TABLE = "CREATE TABLE IF NOT EXISTS studio_settings (name TEXT PRIMARY KEY
 const table = async (db) => { if (!ready.has(db)) { await db.prepare(TABLE).run(); ready.add(db); } };
 const parse = (t) => { try { return JSON.parse(t); } catch (_) { return null; } };
 
-/** Todos los ajustes: { prendidas, tope, planes }. Se lee en cada pedido, para que apagar algo valga de inmediato. */
+/** Todos los ajustes: { prendidas, tope, planes, comision }. comision es null hasta que los dueños la decidan. Se lee en cada pedido, para que apagar algo valga de inmediato. */
 export async function settings(db) {
   await table(db); const { results } = await db.prepare("SELECT name, value FROM studio_settings").all(), v = Object.fromEntries(results.map((r) => [r.name, parse(r.value)]));
-  return { prendidas: { ...DEFAULTS.prendidas, ...v.prendidas }, tope: Number.isInteger(v.tope) ? v.tope : DEFAULTS.tope, planes: Object.fromEntries(Object.entries(DEFAULTS.planes).map(([k, d]) => [k, { ...d, ...v.planes?.[k] }])) };
+  return { prendidas: { ...DEFAULTS.prendidas, ...v.prendidas }, tope: Number.isInteger(v.tope) ? v.tope : DEFAULTS.tope, comision: Number.isInteger(v.comision) ? v.comision : null, planes: Object.fromEntries(Object.entries(DEFAULTS.planes).map(([k, d]) => [k, { ...d, ...v.planes?.[k] }])) };
 }
-/** Guarda uno. name: prendidas, tope o planes. */
+/** Guarda uno. name: prendidas, tope, planes o comision (la parte del estudio, en centésimas de punto: 1500 es 15 %). */
 export async function save(db, name, value, who, now) {
   await table(db); await db.prepare("INSERT INTO studio_settings (name, value, changed_by, changed_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(name) DO UPDATE SET value = ?2, changed_by = ?3, changed_at = ?4").bind(name, JSON.stringify(value), String(who || "Dueño").slice(0, 80), now).run();
 }
