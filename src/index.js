@@ -51,6 +51,7 @@ import { handleStage } from "./escenario.js";
 import { handleReview } from "./revision.js";
 import { handleMotor } from "./motor.js";
 import { handleCloud } from "./nube.js";
+import { listTracks, binTrack, eraseTrack } from "./grabaciones.js";
 import { handleSplit } from "./separar.js";
 import { handleStores } from "./tiendas.js";
 import { handleEarnings } from "./ganancias.js";
@@ -114,6 +115,8 @@ async function ensureSchema(env) {
   ).run();
   // Lo que pesa cada grabación, para el espacio de Mi nube (src/nube.js). Las de antes quedan en NULL y se pesan solas.
   try { await env.DB.prepare("ALTER TABLE tracks ADD COLUMN size INTEGER").run(); } catch (_) {}
+  // Una grabación que se borra queda 30 días en la papelera (src/grabaciones.js).
+  try { await env.DB.prepare("ALTER TABLE tracks ADD COLUMN gone_at INTEGER").run(); } catch (_) {}
 }
 
 // Fase B: helper compartido — confirma que hay sesión activa, o corta con
@@ -337,7 +340,7 @@ export default {
         body.previewAudioId || null, JSON.stringify(body.project || {}),
         body.status || 'draft', now, now
       ).run();
-      return json({ ok: true, id }, 200, request);
+      return json({ ok: true, id, updated: now }, 200, request);
     }
 
     if (url.pathname.startsWith("/api/compositions/") && request.method === "PUT") {
@@ -349,22 +352,26 @@ export default {
       try { body = await request.json(); } catch (_) {
         return json({ error: "JSON inválido." }, 400, request);
       }
+      // base: la versión sobre la que trabajó este equipo. Si otro la cambió mientras tanto, no se pisa: se avisa, y el estudio junta o deja las dos.
+      // Un estudio de antes no la manda y guarda como siempre.
+      const base = Number(url.searchParams.get("base")) || 0, now = Date.now();
       // Solo se actualiza si la composición es tuya (user_id coincide).
       const result = await env.DB.prepare(
         `UPDATE compositions SET
            title = ?, author = ?, genre = ?, album_id = ?, playlists = ?,
-           preview_audio_id = ?, project = ?, status = ?, updated_at = ?
-         WHERE id = ? AND user_id = ?`
+           preview_audio_id = ?, project = ?, status = ?, updated_at = MAX(?, updated_at + 1)
+         WHERE id = ? AND user_id = ? AND (? = 0 OR updated_at = ?) RETURNING updated_at`
       ).bind(
         body.title, body.author || "", body.genre || "", body.albumId || null,
         JSON.stringify(body.playlists || []), body.previewAudioId || null,
         JSON.stringify(body.project || {}), body.status || 'draft',
-        Date.now(), id, session.user.id
-      ).run();
-      if (result.meta.changes === 0) {
-        return json({ error: "No encontrada, o no es tuya." }, 404, request);
+        now, id, session.user.id, base, base
+      ).first();
+      if (!result) {
+        const there = base && await env.DB.prepare("SELECT 1 AS si FROM compositions WHERE id = ? AND user_id = ?").bind(id, session.user.id).first();
+        return there ? json({ error: "cambio" }, 409, request) : json({ error: "No encontrada, o no es tuya." }, 404, request);
       }
-      return json({ ok: true }, 200, request);
+      return json({ ok: true, updated: result.updated_at }, 200, request);
     }
 
     if (url.pathname.startsWith("/api/compositions/") && request.method === "DELETE") {
@@ -437,9 +444,10 @@ export default {
       const session = await requireSession(request, env);
       if (!session) return json({ error: "No autenticado." }, 401, request);
       const compositionId = url.searchParams.get("compositionId") || "";
-      if (!compositionId) return json({ error: "Falta 'compositionId'." }, 400, request);
+      // Sin canción: todas las de la cuenta, para que el estudio confirme que de verdad llegaron y para la papelera.
+      if (!compositionId) return json({ tracks: await listTracks(env.DB, session.user.id), days: 30 }, 200, request);
       const { results } = await env.DB.prepare(
-        "SELECT * FROM tracks WHERE user_id = ? AND composition_id = ? ORDER BY created_at ASC"
+        "SELECT * FROM tracks WHERE user_id = ? AND composition_id = ? AND gone_at IS NULL ORDER BY created_at ASC"
       ).bind(session.user.id, compositionId).all();
       return json({ tracks: results.map(rowToTrack) }, 200, request);
     }
@@ -473,13 +481,17 @@ export default {
       const session = await requireSession(request, env);
       if (!session) return json({ error: "No autenticado." }, 401, request);
       const id = url.pathname.split("/")[3]; // /api/tracks/:id
-      const row = await env.DB.prepare(
-        "SELECT * FROM tracks WHERE id = ? AND user_id = ?"
-      ).bind(id, session.user.id).first();
-      if (!row) return json({ error: "No encontrada, o no es tuya." }, 404, request);
-      if (env.MEDIA) { try { await env.MEDIA.delete(row.r2_key); } catch (_) {} }
-      await env.DB.prepare("DELETE FROM tracks WHERE id = ? AND user_id = ?").bind(id, session.user.id).run();
-      return json({ ok: true }, 200, request);
+      // A la papelera: otro equipo, una copia de la canción o «Deshacer» todavía la pueden necesitar. Con ya=1, para siempre, si ninguna canción la usa.
+      const r = url.searchParams.get("ya") === "1" ? await eraseTrack(env, session.user.id, id) : await binTrack(env.DB, session.user.id, id, Date.now());
+      return json(r.body, r.status, request);
+    }
+
+    if (/^\/api\/tracks\/[^/]+\/vuelve$/.test(url.pathname) && request.method === "POST") {
+      await ensureSchema(env);
+      const session = await requireSession(request, env);
+      if (!session) return json({ error: "No autenticado." }, 401, request);
+      const r = await env.DB.prepare("UPDATE tracks SET gone_at = NULL WHERE id = ? AND user_id = ?").bind(url.pathname.split("/")[3], session.user.id).run();
+      return r.meta.changes ? json({ ok: true }, 200, request) : json({ error: "no_esta" }, 404, request);
     }
 
     return json({ error: "No encontrado." }, 404, request);

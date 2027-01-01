@@ -18,12 +18,13 @@
 
 import { accessOf } from "./cuentas.js";
 import { code, line } from "./escenario.js";
+import { sweepTracks } from "./grabaciones.js";
 
 const MB = 1024 * 1024, GB = 1024 * MB, DAY = 864e5;
 /** El espacio de cada plan y el de todo el estudio. Lo decide el dueño: cambiar aquí. all: con R2 a US$0,0185 por GB, nunca pasa de unos 2 dólares al mes. */
 export const SPACE = { gratis: 1 * GB, musico: 10 * GB, pro: 50 * GB, equipo: 50 * GB, all: 100 * GB };
 export const TOPS = { piece: 8 * MB, pieces: 512, data: 1.5e6, things: 5000, ask: 60, answer: 6e6 };
-export const KINDS = ["karaoke", "audio", "estudio", "canal", "album", "portada", "youtube", "radio"];
+export const KINDS = ["karaoke", "audio", "estudio", "canal", "album", "portada", "youtube", "radio", "pedal", "sonido", "caja", "looper"];
 const KEEP = 30 * DAY, LOOSE = 2 * DAY; // la papelera, y un pedazo que llegó y nadie terminó de usar
 const ID = /^[A-Za-z0-9_.:-]{1,160}$/, HEX = /^[a-f0-9]{64}$/, NAME = /^[A-Za-z0-9_.:-]{1,160}$/;
 const no = (status, error, more) => ({ status, body: { error, ...more } }), ok = (body) => ({ status: 200, body });
@@ -48,7 +49,7 @@ export async function spaceOf(env, user) {
   return a.owner || a.group === "equipo" ? { plan: "equipo", top: SPACE.equipo } : Object.hasOwn(SPACE, plan || "") && plan !== "all" ? { plan, top: SPACE[plan] } : { plan: "gratis", top: SPACE.gratis };
 }
 // Lo que pesan las grabaciones de los canales (/api/tracks). Cuentan en el espacio, pero nunca se dejan de recibir.
-const tracksOf = async (db, id) => { try { return (await db.prepare("SELECT COALESCE(SUM(size), 0) AS n FROM tracks WHERE user_id = ?").bind(id).first()).n; } catch (_) { return 0; } };
+const tracksOf = async (db, id, gone) => { try { return (await db.prepare("SELECT COALESCE(SUM(size), 0) AS n FROM tracks WHERE user_id = ?" + (gone ? " AND gone_at IS NOT NULL" : "")).bind(id).first()).n; } catch (_) { return 0; } };
 // Las grabaciones de antes no tenían anotado su peso: se averigua de a pocas.
 async function weigh(env, id) {
   let l = []; try { l = (await env.DB.prepare("SELECT id, r2_key FROM tracks WHERE user_id = ? AND size IS NULL LIMIT 40").bind(id).all()).results; } catch (_) { return; }
@@ -75,7 +76,7 @@ async function route(request, env, user, now) {
   if (!what) {
     if (way !== "GET") return no(405, "metodo");
     const last = await db.prepare("SELECT at FROM cloud_swept WHERE user_id = ?").bind(me).first();
-    if (!last || last.at < now - DAY / 4) { await db.prepare("INSERT INTO cloud_swept (user_id, at) VALUES (?1, ?2) ON CONFLICT(user_id) DO UPDATE SET at = ?2").bind(me, now).run(); await weigh(env, me); await sweep(env, me, now); }
+    if (!last || last.at < now - DAY / 4) { await db.prepare("INSERT INTO cloud_swept (user_id, at) VALUES (?1, ?2) ON CONFLICT(user_id) DO UPDATE SET at = ?2").bind(me, now).run(); await weigh(env, me); await sweep(env, me, now); await sweepTracks(env, me, now).catch((e) => console.warn("Papelera de grabaciones", e && e.name)); }
     const { results } = await db.prepare("SELECT kind, id, rev, title, size, updated_at AS at, gone_at AS gone FROM cloud_things WHERE user_id = ? ORDER BY updated_at DESC").bind(me).all();
     return ok({ things: results, space: await spaceNow(env, user), days: KEEP / DAY });
   }
@@ -98,7 +99,7 @@ async function route(request, env, user, now) {
     const s = await spaceNow(env, user); if (s.used + size > s.top) return no(409, "sin_espacio", { space: s }); if (await everyone(db) + size > SPACE.all) return no(409, "lleno");
     const key = `nube/${me}/${a}-${code()}`; try { await env.MEDIA.put(key, request.body, { sha256: a, httpMetadata: { contentType: "application/octet-stream" } }); } catch (_) { await env.MEDIA.delete(key); return no(400, "huella"); } // R2 rechaza el pedazo si no llegó completo y sin cambios
     // El cupo se vuelve a mirar al anotarlo: dos equipos subiendo a la vez no se lo saltan.
-    const r = await db.prepare("INSERT OR IGNORE INTO cloud_pieces (user_id, sha, size, key, touched_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COALESCE(SUM(size), 0) FROM cloud_pieces WHERE user_id = ?1) + ?3 <= ?6").bind(me, a, size, key, now, s.top - s.takes).run();
+    const r = await db.prepare("INSERT OR IGNORE INTO cloud_pieces (user_id, sha, size, key, touched_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COALESCE(SUM(size), 0) FROM cloud_pieces WHERE user_id = ?1) + ?3 <= ?6").bind(me, a, size, key, now, s.top - s.takes - s.bin).run();
     if (r.meta.changes) return ok({ ok: true }); await env.MEDIA.delete(key); return await db.prepare("SELECT 1 AS si FROM cloud_pieces WHERE user_id = ? AND sha = ?").bind(me, a).first() ? ok({ ok: true }) : no(409, "sin_espacio", { space: await spaceNow(env, user) });
   }
   if (what === "papelera" && way === "DELETE") {
@@ -133,5 +134,5 @@ function cleanFiles(l) {
 async function spaceNow(env, user) {
   const db = env.DB, { plan, top } = await spaceOf(env, user), takes = await tracksOf(db, user.id);
   const { results } = await db.prepare(`SELECT kind, SUM(size) AS n FROM (SELECT p.size AS size, COALESCE(MIN(u.kind), '~suelto') AS kind FROM cloud_pieces p LEFT JOIN (SELECT j.value AS sha, CASE WHEN t.gone_at IS NULL THEN t.kind ELSE '~papelera' END AS kind FROM cloud_things t, json_each(t.pieces) j WHERE t.user_id = ?1) u ON u.sha = p.sha WHERE p.user_id = ?1 GROUP BY p.sha) GROUP BY kind`).bind(user.id).all();
-  const by = Object.fromEntries(results.map((r) => [r.kind.replace("~", ""), r.n])); return { plan, top, takes, by, used: takes + results.reduce((s, r) => s + r.n, 0) };
+  const by = Object.fromEntries(results.map((r) => [r.kind.replace("~", ""), r.n])); const bin = await tracksOf(db, user.id, true); if (bin) by.papelera = (by.papelera || 0) + bin; return { plan, top, takes: takes - bin, bin, by, used: takes + results.reduce((s, r) => s + r.n, 0) };
 }
