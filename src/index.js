@@ -21,6 +21,7 @@
 //   *    /api/motor/*      -> el motor profesional del Estudio (src/motor.js), con sesión
 //   *    /api/separar/*    -> separar una canción en sus canales, con licencia (src/separar.js), con sesión
 //   *    /api/tiendas/*    -> llevar a las tiendas lo aprobado, por un distribuidor (src/tiendas.js)
+//   *    /api/ganancias/*  -> lo que pagan las tiendas y lo que le toca a cada artista (src/ganancias.js), con sesión
 //
 //   Fase B — Composiciones (requieren sesión activa):
 //   GET    /api/compositions      -> lista TUS composiciones
@@ -40,11 +41,13 @@ import { handleAI, monthStart, schema } from "./ai.js";
 import { handleAccounts, isOwner } from "./cuentas.js";
 import { handlePayNotice, handlePays } from "./planes.js";
 import { handleLyrics } from "./oido.js";
+import { handleVoice } from "./voz.js";
 import { handleStage } from "./escenario.js";
 import { handleReview } from "./revision.js";
 import { handleMotor } from "./motor.js";
 import { handleSplit } from "./separar.js";
 import { handleStores } from "./tiendas.js";
+import { handleEarnings } from "./ganancias.js";
 import { handleOwners } from "./duenos.js";
 
 function json(data, status = 200, request = null) {
@@ -216,11 +219,12 @@ export default {
     }
 
     // La IA gasta dinero: solo desde la página del estudio y con sesión.
-    if (url.pathname === "/api/ai" || url.pathname === "/api/ai/letra") {
+    if (["/api/ai", "/api/ai/letra", "/api/ai/voz"].includes(url.pathname)) {
       if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
       try {
         const session = await requireSession(request, env);
-        const r = await (url.pathname === "/api/ai" ? handleAI : handleLyrics)(request, env, session && session.user);
+        const r = await (url.pathname === "/api/ai" ? handleAI : url.pathname === "/api/ai/voz" ? handleVoice : handleLyrics)(request, env, session && session.user);
+        if (r.audio) { const o = json({}, 200, request); return new Response(r.audio, { headers: { ...Object.fromEntries(o.headers), "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } }); }
         return json(r.body, r.status, request);
       } catch (e) {
         console.error("IA", e && e.name);
@@ -261,11 +265,11 @@ export default {
     }
 
     // El Escenario, la revisión, el motor profesional, separar canales y las tiendas. Escribir, solo desde la página del estudio; leer lo público del Escenario no pide cuenta.
-    const part = /^\/api\/(motor|revision|separar|tiendas|escenario)(\/|$)/.exec(url.pathname)?.[1];
+    const part = /^\/api\/(motor|revision|separar|tiendas|ganancias|escenario)(\/|$)/.exec(url.pathname)?.[1];
     if (part) {
       if (request.method !== "GET" && !TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
       try {
-        const session = await requireSession(request, env), handle = { motor: handleMotor, revision: handleReview, separar: handleSplit, tiendas: handleStores, escenario: handleStage }[part], r = await handle(request, env, session && session.user);
+        const session = await requireSession(request, env), handle = { motor: handleMotor, revision: handleReview, separar: handleSplit, tiendas: handleStores, ganancias: handleEarnings, escenario: handleStage }[part], r = await handle(request, env, session && session.user);
         if (!("stream" in r)) return json(r.body, r.status, request);
         const h = new Headers(r.headers); h.set("Access-Control-Allow-Origin", request.headers.get("Origin") || "*"); h.set("Access-Control-Allow-Credentials", "true"); h.set("Vary", "Origin");
         return new Response(r.stream, { status: r.status, headers: h });

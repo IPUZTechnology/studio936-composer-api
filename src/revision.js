@@ -18,6 +18,7 @@
 // Al artista le llega la respuesta, los comentarios y las notas; no las cuatro preguntas internas ni quién respondió.
 
 import { isOwner } from "./cuentas.js";
+import { inStores } from "./tiendas.js";
 import { schema as stageSchema, code, text, line, body, giveFile, cleanWords, cleanArt, imageType, person } from "./escenario.js";
 
 const MB = 1024 * 1024;
@@ -93,7 +94,7 @@ async function route(request, env, user, now) {
   if (way === "GET" && (sub === "master" || sub === "portada")) return sub === "master" ? (v.audio_key ? giveFile(env, request, v.audio_key, "audio/wav", v.audio_size) : no(404, "no_esta")) : v.cover_key ? giveFile(env, request, v.cover_key, v.cover_type, v.cover_size) : no(404, "no_esta");
   if (!mine) return no(403, "ajena");
 
-  if (!sub && way === "DELETE") { await env.MEDIA.delete([v.audio_key, v.cover_key].filter(Boolean)); await db.prepare("DELETE FROM release_versions WHERE release_id = ?").bind(id).run(); await db.prepare("DELETE FROM releases WHERE id = ?").bind(id).run(); return ok({ ok: true }); }
+  if (!sub && way === "DELETE") { if (await inStores(db, id)) return no(409, "en_tiendas"); await env.MEDIA.delete([v.audio_key, v.cover_key].filter(Boolean)); await db.prepare("DELETE FROM release_versions WHERE release_id = ?").bind(id).run(); await db.prepare("DELETE FROM releases WHERE id = ?").bind(id).run(); return ok({ ok: true }); }
   if (sub === "retirar" && way === "POST") { await db.prepare("UPDATE release_versions SET state = 'borrador', sent_at = NULL WHERE release_id = ? AND n = ? AND state = 'revision'").bind(id, v.n).run(); return ok({ ok: true }); }
   if (v.state === "revision") return no(409, "en_revision"); // mientras se oye, no cambia por debajo
   if (!sub && way === "PUT") {

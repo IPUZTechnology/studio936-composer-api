@@ -13,6 +13,8 @@ import { settings } from "./ajustes.js";
 const MODEL = "@cf/openai/whisper-large-v3-turbo";
 const MICRO_PER_MINUTE = 513;             // 0,000513 dólares por minuto de audio
 const PER_MINUTE = 40, MAX_SECONDS = 40, RATE = 16000, MAX_BYTES = MAX_SECONDS * RATE * 2 + 4096;
+// Palabras del oficio, para que las escriba bien cuando le hablan a Calíope.
+const ES = "Calíope, súbele a la voz en el coro. El verso va en La menor y el bajo tapa la guitarra. Pon reverb, cambia el acorde, la clave y la mezcla.", EN = "Calíope, bring up the vocals in the chorus. The verse is in A minor and the bass covers the guitar. Change the chord, the key and the mix.";
 const LANGS = new Set(["es", "en", "pt", "fr", "it", "de"]);
 
 /** Los segundos de un WAV de 16 kHz, un canal y 16 bits. null si no lo es. */
@@ -46,6 +48,7 @@ export async function handleLyrics(request, env, user, deps = {}) {
   const S = await settings(env.DB); if (!S.prendidas.letra) return { status: 503, body: { error: "apagada" } };
   if (!env.AI) return { status: 503, body: { error: "sin_clave" } };
   const lang = new URL(request.url).searchParams.get("lang") || "";
+  const charla = new URL(request.url).searchParams.get("uso") === "charla"; // le hablan a Calíope: no es una canción
   if (lang && !LANGS.has(lang)) return { status: 400, body: { error: "pedido" } };
   if (Number(request.headers.get("content-length")) > MAX_BYTES) return { status: 413, body: { error: "muy_largo" } };
   const audio = await request.arrayBuffer(); if (audio.byteLength > MAX_BYTES) return { status: 413, body: { error: "muy_largo" } };
@@ -68,7 +71,7 @@ export async function handleLyrics(request, env, user, deps = {}) {
   const end = (status) => env.DB.prepare("UPDATE ai_usage SET status = ? WHERE id = ?").bind(status, id).run();
   try {
     // Sin arrastrar lo anterior: en las canciones, eso hace que se quede repitiendo la misma frase.
-    const out = await env.AI.run(MODEL, { audio: Buffer.from(audio).toString("base64"), task: "transcribe", ...(lang ? { language: lang } : {}), condition_on_previous_text: false, vad_filter: false });
+    const out = await env.AI.run(MODEL, { audio: Buffer.from(audio).toString("base64"), task: "transcribe", ...(lang ? { language: lang } : {}), condition_on_previous_text: false, vad_filter: charla, ...(charla ? { initial_prompt: lang === "en" ? EN : ES } : {}) });
     const words = wordsOf(out, seconds); await end("listo");
     return { status: 200, body: { lang: String(out?.transcription_info?.language || lang).slice(0, 5), words } };
   } catch (e) {
