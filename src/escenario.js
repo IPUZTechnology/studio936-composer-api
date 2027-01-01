@@ -4,6 +4,7 @@
 //   POST   /api/escenario                       -> sube una canción (primero sus datos; el audio va aparte)
 //   GET    /api/escenario/mio                   -> mi página y todas mis canciones
 //   PUT    /api/escenario/mio                   -> mi nombre, mi frase y mi canal de YouTube
+//   GET, PUT /api/escenario/mio/identidad       -> cómo se ve mi nombre en el estudio: letra, color, logo, foto e integrantes
 //   GET    /api/escenario/artista/:id           -> la página de una persona, con lo que puso para todos
 //   GET    /api/escenario/artista/:id/videos    -> lo último de su canal de YouTube
 //   GET, PUT, DELETE /api/escenario/:id         -> una canción
@@ -18,7 +19,7 @@
 import { isOwner } from "./cuentas.js";
 
 const MB = 1024 * 1024;
-export const LIMITS = { audio: 25 * MB, cover: 2 * MB, songs: 60, person: 500 * MB, all: 8192 * MB, words: 150000, perIp: 30, reports: 3 };
+export const LIMITS = { audio: 25 * MB, cover: 2 * MB, songs: 60, person: 500 * MB, all: 8192 * MB, words: 150000, perIp: 30, reports: 3, face: 180000 };
 const SEES = ["letra", "video", "portada"], WHO = ["todos", "link", "yo"], ID = /^[A-Za-z0-9_-]{16,24}$/, DEVICE = /^[a-f0-9-]{36}$/;
 
 export const code = () => { let s = ""; for (const b of crypto.getRandomValues(new Uint8Array(12))) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_"); };
@@ -58,6 +59,17 @@ export function cleanWords(list) {
 }
 export const cleanArt = (a) => { const w = (v) => (/^[a-z]{2,20}$/.test(v || "") ? v : ""), o = { escena: w(a?.escena), colores: w(a?.colores), semilla: Math.abs(Math.trunc(Number(a?.semilla) || 0)) % 4294967296 }; return o.escena && o.colores ? o : null; };
 
+/** Una imagen que viene dentro del pedido (data:image/…): solo PNG, JPEG o WEBP de verdad. "" si no hay. */
+export function cleanImage(v) {
+  if (!v) return ""; if (typeof v !== "string" || v.length > LIMITS.face) throw "muy_grande"; const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(v); if (!m) throw "imagen";
+  let b; try { b = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); } catch (_) { throw "imagen"; } if (imageType(b.buffer) !== "image/" + m[1]) throw "imagen"; return v;
+}
+/** La identidad del artista: qué forma tiene su nombre y quiénes son. */
+export function cleanLook(b) {
+  const de = (l, v) => (l.includes(v) ? v : l[0]), people = (Array.isArray(b?.people) ? b.people : []).slice(0, 12).map((x) => ({ name: line(x?.name, 40), plays: line(x?.plays, 30) })).filter((x) => x.name);
+  return { who: de(["solista", "banda"], b?.who), form: de(["letrero", "sello", "portada"], b?.form), type: de(["cartel", "elegante", "firma", "pesada", "moderna"], b?.type), color: /^#[0-9a-f]{6}$/i.test(b?.color || "") ? b.color : "#00e5c3", art: cleanArt(b?.art), people, logo: cleanImage(b?.logo), photo: cleanImage(b?.photo) };
+}
+
 /** Los datos de una canción, limpios. Lanza el código de lo que falta. */
 export function cleanSong(b) {
   const title = line(b?.title, 90); if (!title) throw "titulo"; if (b.mine !== true) throw "permiso";
@@ -77,6 +89,7 @@ export async function schema(db) {
   ]) await db.prepare(q).run();
   // rev: 0 en revisión, 1 aprobada, 2 con recomendaciones, 3 por arreglar, 4 no va con nosotros. Solo cuenta para «todos».
   for (const c of ["rev INTEGER NOT NULL DEFAULT 0", "review TEXT", "reviewer TEXT", "rev_at INTEGER"]) try { await db.prepare("ALTER TABLE stage_songs ADD COLUMN " + c).run(); } catch (_) { /* ya estaba */ }
+  for (const c of ["look TEXT", "look_at INTEGER NOT NULL DEFAULT 0"]) try { await db.prepare("ALTER TABLE stage_people ADD COLUMN " + c).run(); } catch (_) { /* ya estaba */ }
   ready.add(db);
 }
 
@@ -99,7 +112,10 @@ export async function person(db, user, now) {
   const get = () => db.prepare("SELECT * FROM stage_people WHERE user_id = ?").bind(user.id).first(), p = await get(); if (p) return p;
   await db.prepare("INSERT OR IGNORE INTO stage_people (user_id, id, name, created_at) VALUES (?, ?, ?, ?)").bind(user.id, code(), line(user.name, 60) || "Artista", now).run(); return get();
 }
-const card = (p) => ({ id: p.id, name: p.name, about: p.about || "", channel: p.channel || "" });
+const card = (p) => ({ id: p.id, name: p.name, about: p.about || "", channel: p.channel || "", ...face(p) });
+// Al público le llega la letra, el color y el fondo dibujado. El logo, la foto y los integrantes no: nadie los ha revisado todavía.
+const face = (p) => { const l = parse(p.look, null); return l ? { look: { form: l.form, type: l.type, color: l.color, art: l.art } } : {}; };
+const identity = (p) => ({ name: p.name, look: parse(p.look, null), at: p.look_at || 0 });
 
 /** Un pedazo pedido con Range. null: completo. "mal": no existe. */
 export function rangeOf(header, size) {
@@ -152,6 +168,11 @@ async function route(request, env, user, deps) {
   }
   if (id === "mio") {
     if (!user) return no(401, "sin_sesion"); const p = await person(db, user, now);
+    if (sub === "identidad") {
+      if (way === "GET") return ok(identity(p)); if (way !== "PUT") return no(405, "metodo");
+      const b = await body(request), name = line(b.name, 60), look = cleanLook(b.look); if (!name) return no(400, "nombre");
+      await db.prepare("UPDATE stage_people SET name = ?, look = ?, look_at = ? WHERE user_id = ?").bind(name, JSON.stringify(look), now, user.id).run(); return ok({ name, look, at: now });
+    }
     if (way === "PUT") {
       const b = await body(request), name = line(b.name, 60), channel = b.channel ? channelOf(b.channel) : ""; if (!name) return no(400, "nombre"); if (b.channel && !channel) return no(400, "canal");
       await db.prepare("UPDATE stage_people SET name = ?1, about = ?2, channel = ?3, feed = CASE WHEN channel = ?3 THEN feed END, feed_at = CASE WHEN channel = ?3 THEN feed_at ELSE 0 END WHERE user_id = ?4").bind(name, line(b.about, 160), channel, user.id).run(); return ok({ person: { ...card(p), name, about: line(b.about, 160), channel } });
