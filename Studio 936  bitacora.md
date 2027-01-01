@@ -228,6 +228,7 @@ git push                    # dispara el despliegue automático también
 - `src/caliope.js`: ahora sabe de mezcla y puede proponer cambios en la cabina: volumen, silencio, lado, distancia, tono, parejo, limpiezas, afinar, tiempo, espacio, acabado y fuerza. Todo con límites; lo que pida fuera de la lista se descarta en el estudio.
 - El cuaderno del estudio ya trae «Empezar una canción».
 - El cuaderno trae los veintitrés temas de la guía del 1 ene 2027 (nombre de artista, ella misma, la banda que te sigue, Mi nube y conectar el equipo).
+- Con el tema «La aplicación para Windows y Mac» son veinticuatro. En borrador: se publica después del estudio que trae ese tema.
 - **Pruebas:** `npm test`, 104 bien. **Sin probar:** cómo suenan las voces de verdad y las respuestas de la IA real.
 - **Orden al publicar:** primero este servidor, después el estudio. No hay secretos nuevos.
 
