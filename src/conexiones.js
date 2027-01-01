@@ -11,7 +11,7 @@ const claude = (env, get) => ask(get, "https://api.anthropic.com/v1/models?limit
 const openai = (env, get) => ask(get, "https://api.openai.com/v1/models", { headers: { Authorization: "Bearer " + env.STUDIO_OPENAI_API_KEY } });
 
 export const LINKS = [
-  { id: "caliope", keys: [{ name: "STUDIO_ANTHROPIC_API_KEY" }], probe: claude },
+  { id: "caliope", tasks: ["caliope", "voz"], keys: [{ name: "STUDIO_ANTHROPIC_API_KEY" }], probe: claude },
   { id: "melodias", tasks: ["melodia", "bateria"], any: true, keys: [{ name: "STUDIO_ANTHROPIC_API_KEY" }, { name: "STUDIO_OPENAI_API_KEY", backup: true }], probe: async (env, get) => { if (env.STUDIO_ANTHROPIC_API_KEY) await claude(env, get); if (env.STUDIO_OPENAI_API_KEY) await openai(env, get); } },
   { id: "letra", keys: [], ready: (env) => !!env.AI },
   { id: "master", keys: [{ name: "STUDIO_ROEX_API_KEY" }], probe: (env, get) => ask(get, "https://tonn.roexaudio.com/upload", { method: "POST", headers: { "Content-Type": "application/json", "X-API-Key": env.STUDIO_ROEX_API_KEY }, body: JSON.stringify({ filename: "prueba.wav", contentType: "audio/wav" }) }) },
