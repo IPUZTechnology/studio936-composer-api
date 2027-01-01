@@ -37,3 +37,7 @@ BETTER_AUTH_URL = "https://studio936-escenario-api.ripuz.workers.dev"
 # El del Escenario (src/escenario.js): STUDIO_STAGE_ADMINS (correos que ven los reportes y retiran canciones, separados por coma)
 #
 # El del motor profesional del Estudio (src/motor.js): STUDIO_ROEX_API_KEY (la clave de RoEx). Sin ella, el Estudio usa solo su propio máster.
+#
+# Los de los correos de las cuentas (src/correo.js): STUDIO_RESEND_API_KEY (la clave de Resend, solo de enviar) y STUDIO_MAIL_FROM
+#   (de quién salen: Studio 9:36 <cuentas@el-dominio>; también como "Secret", para que publicar no lo borre). Primero se confirma el dominio
+#   en Resend y después se ponen los dos: con ellos puestos, una cuenta nueva no entra sin el código. Las que ya existen siguen igual.
