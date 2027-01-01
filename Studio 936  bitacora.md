@@ -271,3 +271,13 @@ git push                    # dispara el despliegue automático también
 - Solo se retira lo que salió de verdad, nunca un envío del ambiente de pruebas.
 - **Este servidor no le pide el retiro a Too Lost:** no se encontró documentado cómo hacerlo desde su API. `Too.out` trae los pasos de su ayuda y el dueño lo hace en su página. Por confirmar con ellos.
 - Orden al publicar: primero este servidor, después el estudio.
+
+## Lo que la persona aceptó, y borrar su cuenta (1 ene 2027)
+
+- **`src/cuenta.js`** (`/api/cuenta`): guarda el sí a los términos y a la privacidad (`legal_yes`: texto, versión, huella y fecha del servidor; no se cambia) y borra una cuenta completa con la contraseña, con 10 intentos cada 15 minutos.
+- **Qué borra:** usuario, sesiones, códigos, composiciones, grabaciones, Mi nube, Escenario, revisión, másteres, permisos y los archivos en R2. El gasto de IA queda sin dueño, porque suma en el tope del mes.
+- **Qué queda:** `plan_pays`, `earn_rows`, `earn_payouts`, `store_deals`, los envíos de verdad, `legal_yes` y un renglón en `closed_accounts` con la huella del correo. Nombre y correo solo si alguna canción estuvo en las tiendas: pagan con meses de atraso, y los dueños los ven en Ganancias.
+- **No deja borrar** (409): `dueno`, `en_tiendas`, `por_cobrar`.
+- **Si se corta, no queda a medias:** todos los renglones, la sesión y la cuenta se borran en un solo paso (`db.batch`), y ahí mismo se anota en `closed_files` qué archivos sobran. Antes de ese paso la cuenta queda intacta; después, solo faltan archivos que ya nadie puede abrir. Los borra `tidy`, enseguida o en la limpieza de cada hora (`[triggers]` en `wrangler.toml`), que también recoge lo que otro equipo alcanzó a subir en ese momento.
+- **Una tabla nueva con `user_id`** tiene que decidirse ahí: `pruebas/cuenta.prueba.mjs` falla si queda por fuera.
+- **Probado en el motor de Cloudflare (workerd, D1 y R2 locales):** `node pruebas/cloudflare-local.mjs`. Varias cuentas, intentos de borrar la de otro, falla de la base en el último renglón y nueve apagones con 1.200 archivos. **Sin probar:** en Cloudflare de verdad.
