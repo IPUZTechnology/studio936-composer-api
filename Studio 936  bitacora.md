@@ -236,7 +236,7 @@ git push                    # dispara el despliegue automático también
 - Una canción que está en las tiendas no se borra (`en_tiendas`).
 - **Por confirmar:** el formato del reporte de Too Lost, y si entrega el ISRC o el UPC en cada fila: por ahí se une con la canción. El ISRC se conoce después de pedir «Ver en qué va».
 
-## Confirmar el correo y recuperar la contraseña (1 ene 2027, sin publicar)
+## Confirmar el correo y recuperar la contraseña (1 ene 2027, publicada con el sí del Owner, apagada hasta tener la clave)
 
 - **Apagado hasta que el Owner ponga `STUDIO_RESEND_API_KEY` y `STUDIO_MAIL_FROM`** (los dos como Secret, después de confirmar el dominio en Resend). Apagado, las cuentas funcionan igual que antes.
 - Todo `/api/auth` pasa por `src/puerta.js`: una lista cerrada de ocho entradas, los topes y después Better Auth. `src/correo.js` arma y manda los correos. `GET /api/correo` dice si ya está prendido.
