@@ -26,6 +26,8 @@
 //
 //   *    /api/nube/*       -> Mi nube: karaokes, audios y el trabajo del Estudio (src/nube.js), con sesión
 //
+//   *    /api/cuenta/*     -> lo que la persona aceptó, y borrar su cuenta completa (src/cuenta.js), con sesión
+//
 //   Fase B — Composiciones (requieren sesión activa):
 //   GET    /api/compositions      -> lista TUS composiciones
 //   POST   /api/compositions      -> crea una composición nueva
@@ -55,6 +57,7 @@ import { handleSplit } from "./separar.js";
 import { handleStores } from "./tiendas.js";
 import { handleEarnings } from "./ganancias.js";
 import { handleOwners } from "./duenos.js";
+import { handleMine, tidy } from "./cuenta.js";
 
 function json(data, status = 200, request = null) {
   const origin = request ? request.headers.get("Origin") : null;
@@ -156,6 +159,9 @@ function rowToTrack(row) {
 }
 
 export default {
+  // Cada hora (wrangler.toml, [triggers]): borra los archivos que sobran de las cuentas cerradas. Sin cuentas cerradas no hace nada.
+  async scheduled(event, env) { await tidy(env, Date.now()); },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
@@ -271,6 +277,18 @@ export default {
         return json(r.body, r.status, request);
       } catch (e) {
         console.error("Cuentas", e && e.name);
+        return json({ error: "interno" }, 500, request);
+      }
+    }
+
+    // Mi cuenta: lo que aceptó, y borrarla.
+    if (/^\/api\/cuenta(\/|$)/.test(url.pathname)) {
+      if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
+      try {
+        const session = await requireSession(request, env), r = await handleMine(request, env, session && session.user);
+        return json(r.body, r.status, request);
+      } catch (e) {
+        console.error("Cuenta", e && e.name);
         return json({ error: "interno" }, 500, request);
       }
     }
