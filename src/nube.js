@@ -24,7 +24,7 @@ const MB = 1024 * 1024, GB = 1024 * MB, DAY = 864e5;
 /** El espacio de cada plan y el de todo el estudio. Lo decide el dueño: cambiar aquí. all: con R2 a US$0,0185 por GB, nunca pasa de unos 2 dólares al mes. */
 export const SPACE = { gratis: 1 * GB, musico: 10 * GB, pro: 50 * GB, equipo: 50 * GB, all: 100 * GB };
 export const TOPS = { piece: 8 * MB, pieces: 512, data: 1.5e6, things: 5000, ask: 60, answer: 6e6 };
-export const KINDS = ["karaoke", "audio", "estudio", "canal", "album", "portada", "youtube", "radio", "pedal", "sinte", "sonido", "caja", "looper"];
+export const KINDS = ["karaoke", "audio", "estudio", "canal", "album", "portada", "youtube", "radio", "pedal", "sinte", "loop", "sonido", "caja", "looper"];
 const KEEP = 30 * DAY, LOOSE = 2 * DAY; // la papelera, y un pedazo que llegó y nadie terminó de usar
 const ID = /^[A-Za-z0-9_.:-]{1,160}$/, HEX = /^[a-f0-9]{64}$/, NAME = /^[A-Za-z0-9_.:-]{1,160}$/;
 const no = (status, error, more) => ({ status, body: { error, ...more } }), ok = (body) => ({ status: 200, body });
