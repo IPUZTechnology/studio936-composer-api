@@ -9,6 +9,10 @@
 //   GET  /api/tiendas/envio/:id           -> pregunta en qué va
 //   Del artista:  GET /api/tiendas/mias   -> sus canciones en las tiendas, con sus códigos (UPC e ISRC), el reparto de hoy y los que ya aceptó
 //                 POST /api/tiendas/acepto  { id, corte } -> acepta el reparto de una canción aprobada. Queda fijo para esa canción
+//   Retirar una canción (solo lo que salió de verdad). Ningún distribuidor nos deja pedirlo por su API todavía: el dueño lo hace en la página de ellos y lo marca aquí.
+//   POST   /api/tiendas/retiro        { envio, motivo } -> lo pide el artista, de lo suyo, o un dueño, que tiene que decir por qué
+//   DELETE /api/tiendas/retiro/:envio -> se arrepiente, mientras no esté pedido allá
+//   POST   /api/tiendas/retirada      { envio, paso: "pedida" | "fuera" } -> del dueño: ya la pidió allá, o ya no está en ninguna tienda
 //   Sin sesión:   GET /api/tiendas/regreso (vuelve el dueño después de autorizar) y GET /api/tiendas/portada/:llave (la recoge el distribuidor)
 //
 // Solo sale una canción que el equipo aprobó en Revisión, y exactamente esa versión. Una sola cuenta, la del estudio, publica por todos los artistas.
@@ -33,11 +37,14 @@ export async function schema(db) {
   if (ready.has(db)) return; await reviewSchema(db);
   for (const q of ["CREATE TABLE IF NOT EXISTS store_links (id TEXT PRIMARY KEY, access TEXT, refresh TEXT, ends INTEGER NOT NULL DEFAULT 0, busy INTEGER NOT NULL DEFAULT 0, state TEXT, verifier TEXT, asked INTEGER NOT NULL DEFAULT 0, by_name TEXT, at INTEGER)",
     "CREATE TABLE IF NOT EXISTS store_sends (id TEXT PRIMARY KEY, link TEXT NOT NULL, release_id TEXT NOT NULL, n INTEGER NOT NULL, user_id TEXT NOT NULL, state TEXT NOT NULL, error TEXT, data TEXT NOT NULL, remote TEXT NOT NULL DEFAULT '{}', cover TEXT, sent_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (link, release_id, n))",
-    "CREATE TABLE IF NOT EXISTS store_deals (release_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, cut INTEGER NOT NULL, at INTEGER NOT NULL)" // cut: la parte del estudio que aceptó el artista, en centésimas de punto
+    "CREATE TABLE IF NOT EXISTS store_deals (release_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, cut INTEGER NOT NULL, at INTEGER NOT NULL)", // cut: la parte del estudio que aceptó el artista, en centésimas de punto
+    "CREATE TABLE IF NOT EXISTS store_outs (send_id TEXT PRIMARY KEY, state TEXT NOT NULL, owner INTEGER NOT NULL, reason TEXT, asked_by TEXT, asked_at INTEGER NOT NULL, done_by TEXT, done_at INTEGER, out_at INTEGER)" // un retiro. state: espera, pedida (ya se pidió allá) o fuera
   ]) await db.prepare(q).run(); ready.add(db);
 }
 /** ¿Esta canción ya salió de verdad a las tiendas? Entonces no se puede borrar: primero se retira. */
 export const inStores = async (db, id) => { await schema(db); return !!(await db.prepare("SELECT 1 AS si FROM store_sends WHERE release_id = ? AND link LIKE '%:real' AND state NOT IN ('mal', 'retirada') LIMIT 1").bind(id).first()); };
+/** Cuántos retiros esperan que un dueño los atienda. */
+export const outsWaiting = async (db) => { await schema(db); return (await db.prepare("SELECT COUNT(*) AS n FROM store_outs WHERE state = 'espera'").first()).n; };
 // El permiso del distribuidor, cifrado: quien vea la base no lo puede usar.
 const lock = async (env, s) => crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tiendas:" + env[s.keys[1]])), "AES-GCM", false, ["encrypt", "decrypt"]);
 const hide = async (env, s, t) => { const iv = crypto.getRandomValues(new Uint8Array(12)); return b64(iv) + "." + b64(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await lock(env, s), new TextEncoder().encode(t))); };
@@ -57,7 +64,10 @@ export async function handleStores(request, env, user, deps = {}) {
 }
 const page = (t, d) => ({ status: 200, stream: `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${t}</title><body style="margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#0b1514;color:#e8f4f2;font:16px system-ui;text-align:center"><h1 style="font-size:24px;margin:0">${t}</h1><p style="margin:0;color:#9fb0ae">${d}</p>`, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" } });
 const deals = async (db, where = "", ...a) => Object.fromEntries((await db.prepare("SELECT release_id, cut FROM store_deals " + where).bind(...a).all()).results.map((d) => [d.release_id, d.cut]));
-const show = (x, full) => { const d = parse(x.data), r = parse(x.remote); return { id: x.id, release: x.release_id, n: x.n, service: x.link.split(":")[0], real: x.link.endsWith(":real"), title: d.title, artist: d.artist, date: d.date, state: x.state, upc: r.upc || "", isrc: r.isrc || "", at: x.updated_at, ...(full ? { error: x.error || "", by: x.sent_by || "", genre: d.genre, language: d.language } : {}) }; };
+// Cada envío con su retiro, si lo tiene.
+const SENDS = "SELECT s.*, o.state AS o_state, o.owner AS o_owner, o.reason AS o_reason, o.asked_by AS o_by, o.asked_at AS o_at, o.done_by AS o_done_by, o.done_at AS o_done, o.out_at AS o_out FROM store_sends s LEFT JOIN store_outs o ON o.send_id = s.id";
+const outOf = (x, full) => (x.o_state ? { state: x.o_state, owner: !!x.o_owner, reason: x.o_reason || "", at: x.o_at, done: x.o_done, gone: x.o_out, wait: SERVICES.find((s) => x.link.startsWith(s.id + ":"))?.out?.wait || "", ...(full ? { by: x.o_by || "", doneBy: x.o_done_by || "" } : {}) } : null);
+const show = (x, full) => { const d = parse(x.data), r = parse(x.remote); return { id: x.id, release: x.release_id, n: x.n, service: x.link.split(":")[0], real: x.link.endsWith(":real"), title: d.title, artist: d.artist, date: d.date, state: x.state, upc: r.upc || "", isrc: r.isrc || "", at: x.updated_at, out: outOf(x, full), ...(full ? { error: x.error || "", by: x.sent_by || "", genre: d.genre, language: d.language } : {}) }; };
 
 async function route(request, env, user, now, get) {
   const db = env.DB, url = new URL(request.url), [what, arg] = url.pathname.split("/").slice(3), way = request.method, q = url.searchParams, home = env.BETTER_AUTH_URL || url.origin, back = home + "/api/tiendas/regreso"; await schema(db);
@@ -70,20 +80,37 @@ async function route(request, env, user, now, get) {
     try { await keepPass(env, s, l.id, await s.enter(env, get, { code: c, verifier: l.verifier, back }), now, l.by_name); } catch (e) { if (e?.store) return sad; throw e; } return page(s.name + " quedó conectado", "Ya puedes cerrar esta página y volver al estudio.");
   }
   if (!user) return no(401, "sin_sesion");
-  if (what === "mias" && way === "GET") return ok({ sends: (await db.prepare("SELECT * FROM store_sends WHERE user_id = ? AND link LIKE '%:real' ORDER BY created_at DESC LIMIT 200").bind(user.id).all()).results.map((x) => show(x)), corte: (await settings(db)).comision, deals: await deals(db, "WHERE user_id = ?", user.id) });
+  if (what === "mias" && way === "GET") return ok({ sends: (await db.prepare(SENDS + " WHERE s.user_id = ? AND s.link LIKE '%:real' ORDER BY s.created_at DESC LIMIT 200").bind(user.id).all()).results.map((x) => show(x)), corte: (await settings(db)).comision, deals: await deals(db, "WHERE user_id = ?", user.id) });
   if (what === "acepto" && way === "POST") {
     const a = await body(request), cut = (await settings(db)).comision, v = ID.test(a.id || "") && await db.prepare("SELECT v.state FROM releases r JOIN release_versions v ON v.release_id = r.id AND v.n = r.n WHERE r.id = ? AND r.user_id = ?").bind(a.id, user.id).first(); if (!v) return no(404, "no_esta");
     if (!["aprobada", "recomendada"].includes(v.state)) return no(409, "sin_aprobar"); if (cut === null || a.corte !== cut) return no(409, "reparto_cambio"); // solo vale el que tenía a la vista
     await db.prepare("INSERT OR IGNORE INTO store_deals (release_id, user_id, cut, at) VALUES (?, ?, ?, ?)").bind(a.id, user.id, cut, now).run(); return ok({ ok: true });
   }
+  if (what === "retiro" && (way === "POST" || way === "DELETE")) {
+    const boss = isOwner(env, user), b = way === "POST" ? await body(request) : { envio: arg }, x = ID.test(b.envio || "") && await db.prepare(SENDS + " WHERE s.id = ? AND s.link LIKE '%:real'").bind(b.envio).first(); if (!x || (!boss && x.user_id !== user.id)) return no(404, "no_esta"); const mine = x.user_id === user.id;
+    if (way === "DELETE") { // lo que pidió un dueño solo lo quita un dueño
+      const r = await db.prepare("DELETE FROM store_outs WHERE send_id = ? AND state = 'espera' AND (owner = 0 OR ? = 1)").bind(x.id, boss ? 1 : 0).run(); return r.meta.changes ? ok({ ok: true }) : no(409, "retiro_pedido");
+    }
+    const reason = line(b.motivo, 300); if (!mine && !reason) return no(400, "falta_motivo");
+    const r = await db.prepare("INSERT OR IGNORE INTO store_outs (send_id, state, owner, reason, asked_by, asked_at) SELECT id, 'espera', ?2, ?3, ?4, ?5 FROM store_sends WHERE id = ?1 AND state IN ('tienda_revisa', 'publicada')").bind(x.id, mine ? 0 : 1, reason, line(user.name, 60), now).run(); return r.meta.changes ? ok({ ok: true }) : no(409, x.o_state ? "retiro_pedido" : "no_retirable");
+  }
   if (!isOwner(env, user)) return no(403, "solo_dueno");
+  if (what === "retirada" && way === "POST") {
+    const b = await body(request), gone = b.paso === "fuera", who = line(user.name, 60) || "Dueño"; if (!gone && b.paso !== "pedida") return no(400, "pedido"); const x = ID.test(b.envio || "") && await db.prepare(SENDS + " WHERE s.id = ? AND s.link LIKE '%:real'").bind(b.envio).first(); if (!x) return no(404, "no_esta"); if (!["tienda_revisa", "publicada", "retirando"].includes(x.state) || (gone && x.state !== "retirando")) return no(409, "no_retirable");
+    // Si el artista se arrepintió mientras el dueño ya la retiraba allá, vale lo que pasó: queda como retiro del dueño.
+    await db.prepare("INSERT INTO store_outs (send_id, state, owner, asked_by, asked_at, done_by, done_at, out_at) VALUES (?1, ?2, 1, ?3, ?4, ?3, ?4, ?5) ON CONFLICT(send_id) DO UPDATE SET state = ?2, done_by = COALESCE(done_by, ?3), done_at = COALESCE(done_at, ?4), out_at = ?5").bind(x.id, gone ? "fuera" : "pedida", who, now, gone ? now : null).run();
+    await db.prepare("UPDATE store_sends SET state = ?, updated_at = ? WHERE id = ?").bind(gone ? "retirada" : "retirando", now, x.id).run(); return ok({ send: show(await db.prepare(SENDS + " WHERE s.id = ?").bind(x.id).first(), true) });
+  }
   if (!what && way === "GET") {
-    const links = Object.fromEntries((await db.prepare("SELECT * FROM store_links").all()).results.map((l) => [l.id, l])), { results } = await db.prepare("SELECT * FROM store_sends ORDER BY created_at DESC LIMIT 200").all();
-    return ok({ ahead: AHEAD, corte: (await settings(db)).comision, deals: await deals(db), services: SERVICES.map((s) => { const l = links[s.id + ":" + modeOf(s, env)]; return { id: s.id, name: s.name, ready: hasKeys(s, env), real: s.real(env), linked: !!l?.access, by: (l?.access && l.by_name) || "", at: (l?.access && l.at) || null }; }), sends: results.map((x) => show(x, true)) });
+    const links = Object.fromEntries((await db.prepare("SELECT * FROM store_links").all()).results.map((l) => [l.id, l])), { results } = await db.prepare(SENDS + " ORDER BY s.created_at DESC LIMIT 200").all();
+    const outs = (await db.prepare(SENDS + " WHERE s.link LIKE '%:real' AND (o.state IS NOT NULL OR s.state IN ('retirando', 'retirada')) ORDER BY CASE s.state WHEN 'retirada' THEN 2 WHEN 'retirando' THEN 1 ELSE 0 END, COALESCE(o.asked_at, s.updated_at) DESC LIMIT 200").all()).results;
+    return ok({ ahead: AHEAD, corte: (await settings(db)).comision, deals: await deals(db), services: SERVICES.map((s) => { const l = links[s.id + ":" + modeOf(s, env)]; return { id: s.id, name: s.name, out: s.out || null, ready: hasKeys(s, env), real: s.real(env), linked: !!l?.access, by: (l?.access && l.by_name) || "", at: (l?.access && l.at) || null }; }), sends: results.map((x) => show(x, true)), outs: outs.map((x) => show(x, true)) });
   }
   if (what === "envio" && way === "GET") {
-    const x = ID.test(arg || "") && await db.prepare("SELECT * FROM store_sends WHERE id = ?").bind(arg).first(); if (!x) return no(404, "no_esta"); const s = SERVICES.find((y) => x.link === y.id + ":" + modeOf(y, env)), r = parse(x.remote); if (!s || !hasKeys(s, env) || ["enviando", "mal"].includes(x.state)) return ok({ send: show(x, true) });
-    const d = await s.look(env, get, await pass(env, s, now, get), r); x.state = d.state || x.state; x.remote = JSON.stringify({ ...r, upc: d.upc || r.upc, isrc: d.isrc || r.isrc }); await db.prepare("UPDATE store_sends SET state = ?, remote = ?, updated_at = ? WHERE id = ?").bind(x.state, x.remote, now, x.id).run(); return ok({ send: show({ ...x, updated_at: now }, true) });
+    const x = ID.test(arg || "") && await db.prepare(SENDS + " WHERE s.id = ?").bind(arg).first(); if (!x) return no(404, "no_esta"); const s = SERVICES.find((y) => x.link === y.id + ":" + modeOf(y, env)), r = parse(x.remote); if (!s || !hasKeys(s, env) || ["enviando", "mal"].includes(x.state)) return ok({ send: show(x, true) });
+    const d = await s.look(env, get, await pass(env, s, now, get), r); const said = d.state || "", back = ["publicada", "tienda_revisa"].includes(said) && (x.o_state === "pedida" || x.o_state === "fuera"); // ya se pidió el retiro y allá todavía no se ve: no se devuelve
+    if (said === "retirada" && x.o_state && x.o_state !== "fuera") { await db.prepare("UPDATE store_outs SET state = 'fuera', done_at = COALESCE(done_at, ?1), out_at = ?1 WHERE send_id = ?2").bind(now, x.id).run(); Object.assign(x, { o_state: "fuera", o_done: x.o_done || now, o_out: now }); } else if (said === "retirando" && x.o_state === "espera") { await db.prepare("UPDATE store_outs SET state = 'pedida', done_at = ? WHERE send_id = ?").bind(now, x.id).run(); Object.assign(x, { o_state: "pedida", o_done: now }); }
+    if (!back && said) x.state = said; x.remote = JSON.stringify({ ...r, upc: d.upc || r.upc, isrc: d.isrc || r.isrc }); await db.prepare("UPDATE store_sends SET state = ?, remote = ?, updated_at = ? WHERE id = ?").bind(x.state, x.remote, now, x.id).run(); return ok({ send: show({ ...x, updated_at: now }, true), still: back });
   }
   const b = way === "POST" ? await body(request) : {}, s = SERVICES.find((x) => x.id === (way === "POST" ? b.servicio : q.get("servicio"))); if (!["conectar", "desconectar", "opciones", "enviar"].includes(what)) return no(404, "no_esta"); if (!s) return no(400, "servicio"); if (!hasKeys(s, env)) return no(503, "sin_clave"); const link = s.id + ":" + modeOf(s, env);
   if (what === "opciones" && way === "GET") return ok(await s.options(env, get, await pass(env, s, now, get))); if (way !== "POST") return no(405, "metodo");

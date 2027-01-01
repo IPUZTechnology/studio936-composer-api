@@ -262,3 +262,11 @@ git push                    # dispara el despliegue automático también
 - Se crean solas las tablas `cloud_pieces`, `cloud_things` y `cloud_swept`, y la columna `size` en `tracks`. No pide secretos nuevos.
 - Pruebas: `npm test`, 127 bien, y un recorrido completo con el motor local de Cloudflare (D1 y R2). **Sin probar:** la cuenta real de Cloudflare.
 - Orden al publicar: primero este servidor, después el estudio.
+
+## Retirar una canción de las tiendas (1 ene 2027, en borrador, espera el sí del Owner)
+
+- Tabla nueva `store_outs` (se crea sola): un retiro por envío, con estado `espera`, `pedida` o `fuera`, quién lo pidió y el motivo.
+- `POST /api/tiendas/retiro {envio, motivo}`: el artista, lo suyo; un dueño, cualquiera y con motivo (`falta_motivo`). `DELETE /api/tiendas/retiro/:envio`: solo en `espera`; después responde `retiro_pedido`. `POST /api/tiendas/retirada {envio, paso}`: solo dueños, `pedida` o `fuera`.
+- Solo se retira lo que salió de verdad, nunca un envío del ambiente de pruebas.
+- **Este servidor no le pide el retiro a Too Lost:** no se encontró documentado cómo hacerlo desde su API. `Too.out` trae los pasos de su ayuda y el dueño lo hace en su página. Por confirmar con ellos.
+- Orden al publicar: primero este servidor, después el estudio.

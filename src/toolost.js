@@ -45,5 +45,8 @@ export const Too = {
     const year = Number(song.date.slice(0, 4)); await go("PATCH", R + "/metadata", { primaryGenre: song.genre, language: lang, releaseDate: song.date, cYear: year, cLine: song.artist, pYear: year, pLine: song.artist, coverUrl: song.cover }); // los derechos son del artista
     await keep({ asked: true }); await go("POST", R + "/submit", { acceptTerms: true, confirmRights: true, idempotencyKey: song.key }); // el sí lo dio el dueño: src/tiendas.js no llega aquí sin él
   },
+  // Retirar se hace a mano en su página: su API dice en qué va el retiro, pero no encontramos documentado cómo pedirlo (1 ene 2027).
+  // Los pasos y los días salen de help.toolost.com, «How do I takedown a release». Si confirman una dirección para pedirlo, va aquí.
+  out: { site: "https://toolost.com", wait: "de 2 a 7 días hábiles", steps: ["Entra a la cuenta del estudio en Too Lost y abre «Releases».", "Busca la canción y toca el círculo con una raya que sale debajo.", "Confirma el retiro. Vuelve aquí y toca «Ya la pedí allá»."], late: "Si en dos semanas sigue en alguna tienda, escríbeles a su soporte con el motivo «Other Reason»." },
   async look(env, get, access, at) { const d = await call(env, get, access, "GET", "/releases/" + at.release); return { state: STATES[d?.status] || "", upc: enough(d?.upc) ? d.upc : "", isrc: enough(d?.tracks?.[0]?.isrc) ? d.tracks[0].isrc : "" }; }
 };
