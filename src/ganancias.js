@@ -14,6 +14,7 @@
 // El dinero va en micro-dólares: lo que el distribuidor le entregó al estudio. El redondeo favorece al artista.
 import { isOwner } from "./cuentas.js";
 import { code, line } from "./escenario.js";
+import { gone } from "./cuenta.js";
 import { settings, save } from "./ajustes.js";
 import { schema as storeSchema } from "./tiendas.js";
 
@@ -45,9 +46,9 @@ async function mine(db, user) {
 }
 async function all(db) {
   const people = (await db.prepare(`SELECT x.user_id AS user, p.id, p.name, SUM(x.net) AS earned, SUM(x.paid) AS paid FROM (SELECT e.user_id, e.net, 0 AS paid FROM ${ROWS} UNION ALL SELECT user_id, 0, micro FROM earn_payouts) x LEFT JOIN stage_people p ON p.user_id = x.user_id GROUP BY x.user_id ORDER BY SUM(x.net) - SUM(x.paid) DESC LIMIT 500`).all()).results;
-  const reports = (await db.prepare(`SELECT r.id, r.name, r.missed, r.by_name AS by, r.at, COALESCE(SUM(e.gross), 0) AS gross, COALESCE(SUM(e.net), 0) AS net FROM earn_reports r LEFT JOIN earn_rows e ON e.report_id = r.id GROUP BY r.id ORDER BY r.at DESC LIMIT 60`).all()).results, sum = await db.prepare(`SELECT COALESCE(SUM(e.gross), 0) AS gross, COALESCE(SUM(e.net), 0) AS net FROM ${ROWS}`).first();
+  const left = await gone(db), reports = (await db.prepare(`SELECT r.id, r.name, r.missed, r.by_name AS by, r.at, COALESCE(SUM(e.gross), 0) AS gross, COALESCE(SUM(e.net), 0) AS net FROM earn_reports r LEFT JOIN earn_rows e ON e.report_id = r.id GROUP BY r.id ORDER BY r.at DESC LIMIT 60`).all()).results, sum = await db.prepare(`SELECT COALESCE(SUM(e.gross), 0) AS gross, COALESCE(SUM(e.net), 0) AS net FROM ${ROWS}`).first();
   const payouts = (await db.prepare("SELECT y.id, p.name, y.micro, y.note, y.by_name AS by, y.at FROM earn_payouts y LEFT JOIN stage_people p ON p.user_id = y.user_id ORDER BY y.at DESC LIMIT 60").all()).results;
-  return { corte: (await settings(db)).comision, gross: sum.gross, net: sum.net, people: people.map((p) => ({ id: p.id || "", name: p.name || "", earned: p.earned, paid: p.paid, due: p.earned - p.paid })), reports, payouts };
+  return { corte: (await settings(db)).comision, gross: sum.gross, net: sum.net, people: people.map((p) => ({ id: p.id || "", name: p.name || "", ...(left[p.user] ? { closed: left[p.user].email } : {}), earned: p.earned, paid: p.paid, due: p.earned - p.paid })), reports, payouts };
 }
 /** Une cada fila con su canción por el ISRC o el UPC, y suma las repetidas. */
 async function match(db, rows) {
