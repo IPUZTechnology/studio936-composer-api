@@ -33,6 +33,8 @@ async function spend(env, now, since) {
   for (const r of results) if (r.micro > 0) people.push({ name: r.name || r.email || "", group: r.email ? (await accessOf(env, { email: r.email })).group : "", micro: r.micro });
   return { since, now, days, spent: days.reduce((a, v) => a + v, 0), cap: (await settings(db)).tope, caps: CAP, tasks: (await byTask(db, since)).map((t) => ({ task: t.task, micro: t.micro, n: t.n, ...(["letra", "separar"].includes(t.task) ? { seconds: t.tokens } : {}) })), people, master: { n: await masters(db, since), top: TOPS.month } };
 }
+// split: en qué está separar canales, para no prometer canciones que todavía no se pueden dar.
+const plans = async (env) => ({ plans: (await settings(env.DB)).planes, tops: PLAN, split: stateOf(LINKS.find((l) => l.id === "separar"), env) });
 async function probe(env, id, get) {
   const l = LINKS.find((x) => x.id === id); if (!l?.probe) return no(400, "pedido"); if (stateOf(l, env) === "falta") return ok({ ok: false, why: "clave_falta" });
   try { await l.probe(env, get); return ok({ ok: true }); } catch (e) { console.warn("Conexión", id, e.status || e.name); return ok({ ok: false, why: [401, 403].includes(e.status) ? "clave_mala" : e.status === 402 ? "saldo" : e.status === 429 ? "limite" : e.status ? "servicio" : "red" }); }
@@ -47,7 +49,7 @@ export async function handleOwners(request, env, user, deps = {}) {
     if (part === "") { const s = await settings(db); return ok({ waiting: await pending(db), reports: await reported(db), missing: LINKS.filter((l) => stateOf(l, env) === "falta").length, spent: await spentOf(db, since), cap: s.tope }); }
     if (part === "conexiones") return ok({ links: await links(env, since) });
     if (part === "gasto") return ok(await spend(env, now, since));
-    if (part === "planes") return ok({ plans: (await settings(db)).planes, tops: PLAN });
+    if (part === "planes") return ok(await plans(env));
   }
   if (way === "POST" && part === "probar") return probe(env, b.id, deps.fetch || fetch);
   if (way === "PUT") {
@@ -55,7 +57,7 @@ export async function handleOwners(request, env, user, deps = {}) {
     if (part === "tope") { if (!whole(b.dolares, CAP.max, CAP.min)) return no(400, "pedido"); await save(db, "tope", b.dolares * MILLION, user.name, now); return ok(await spend(env, now, since)); }
     if (part === "planes") {
       const clean = {}; for (const k of ["musico", "pro"]) { const p = b[k]; if (!p || Object.entries(PLAN).some(([f, top]) => !whole(p[f], top))) return no(400, "pedido"); clean[k] = { credits: p.credits, minutes: p.minutes, songs: p.songs }; }
-      if (clean.musico.songs) return no(409, "solo_pro"); await save(db, "planes", clean, user.name, now); return ok({ plans: (await settings(db)).planes, tops: PLAN });
+      if (clean.musico.songs) return no(409, "solo_pro"); await save(db, "planes", clean, user.name, now); return ok(await plans(env));
     }
   }
   return ["", "conexiones", "gasto", "planes", "tope", "probar"].includes(part) ? no(405, "metodo") : no(404, "no_esta");

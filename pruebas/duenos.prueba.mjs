@@ -38,7 +38,7 @@ test("apagar vale de una vez y para todos, también para el dueño", async () =>
   for (const id of ["caliope", "letra"]) assert.equal((await go(e, "PUT", "/conexiones", { id, on: false })).status, 200);
   for (const u of [ana, jefe]) { assert.deepEqual((await ia(e, u)).body.tasks, ["bateria", "melodia", "canales"]); assert.deepEqual(await ia(e, u, { task: "caliope", prompt: "a" }), { status: 503, body: { error: "apagada" } }); }
   assert.deepEqual(await handleLyrics(new Request("https://x/api/ai/letra", { method: "POST", body: "x" }), e, ana), { status: 503, body: { error: "apagada" } });
-  await go(e, "PUT", "/conexiones", { id: "melodias", on: false }); await go(e, "PUT", "/conexiones", { id: "separar", on: false }); const s = (await ia(e, ana)).body; assert.deepEqual([s.ready, s.reason, s.tasks], [false, "apagada", []]);
+  await go(e, "PUT", "/conexiones", { id: "melodias", on: false }); await go(e, "PUT", "/conexiones", { id: "separar", on: false }); const s = (await ia(e, ana)).body; assert.deepEqual([s.ready, s.reason, s.tasks], [false, "apagada", []]); assert.deepEqual(s.off, ["bateria", "melodia", "caliope", "letra", "canales"]);
   await go(e, "PUT", "/conexiones", { id: "caliope", on: true }); assert.deepEqual((await ia(e, ana)).body.tasks, ["caliope"]); assert.equal((await link(e, "letra")).on, false);
   for (const b of [{ id: "cobros", on: true }, { id: "__proto__", on: true }, { id: "letra", on: 1 }, { on: true }]) assert.equal((await go(e, "PUT", "/conexiones", b)).status, 400);
 });

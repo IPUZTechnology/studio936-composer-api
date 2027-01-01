@@ -118,7 +118,9 @@ export async function handleAI(request, env, user, deps = {}) {
     await schema(env.DB); const on = (await settings(env.DB)).prendidas;
     // La letra (src/oido.js) y separar canales (lo hace el navegador) no necesitan clave.
     const keyed = may.ia ? Object.keys(TASKS).filter((t) => routeFor(env, t).length) : [], text = keyed.filter((t) => on[SWITCH[t]]), tasks = [...text, ...(may.letra && env.AI && on.letra ? ["letra"] : []), ...(may.canales && on.separar ? ["canales"] : [])];
-    return { status: 200, body: { ready: tasks.length > 0, ...(may.ia && !text.length ? { reason: keyed.length ? "apagada" : "sin_clave" } : {}), plan: may.group, ...(may.owner ? { owner: true } : {}), tasks, ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
+    // off: lo que esta cuenta podría usar y los dueños tienen apagado.
+    const off = [...keyed.filter((t) => !on[SWITCH[t]]), ...(may.letra && env.AI && !on.letra ? ["letra"] : []), ...(may.canales && !on.separar ? ["canales"] : [])];
+    return { status: 200, body: { ready: tasks.length > 0, ...(off.length ? { off } : {}), ...(may.ia && !text.length ? { reason: keyed.length ? "apagada" : "sin_clave" } : {}), plan: may.group, ...(may.owner ? { owner: true } : {}), tasks, ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
   }
   if (request.method !== "POST") return { status: 405, body: { error: "metodo" } };
   if (!may.ia) return { status: 403, body: { error: "sin_plan" } };
