@@ -6,8 +6,8 @@
 //
 // STUDIO_OWNERS (secreto): los correos de los dueños, separados por coma. Solo se cambia en Cloudflare: desde la pantalla
 // nadie se puede nombrar dueño ni cambiarle los permisos a uno.
-// OJO: el correo de un dueño tiene que estar registrado en el estudio ANTES de ponerlo ahí, porque el registro todavía no
-// verifica correos. Por lo mismo, un permiso que espera a alguien lo toma quien se registre con ese correo.
+// OJO: mientras los correos estén apagados (src/correo.js), el correo de un dueño tiene que estar registrado en el estudio ANTES de
+// ponerlo ahí, y un permiso que espera a alguien lo toma quien se registre con ese correo. Prendidos, una cuenta nueva no entra sin confirmarlo.
 //
 // Un plan pagado (src/planes.js) se suma a lo guardado aquí: mientras está vigente, abre la IA, la letra y separar canales con sus límites.
 //
@@ -60,6 +60,13 @@ const FULL = `SELECT p.*, (SELECT SUM(credits) FROM ai_usage x WHERE x.user_id =
   (SELECT SUM(in_tokens) FROM ai_usage x WHERE x.user_id = p.id AND x.task = 'letra' AND x.created_at >= ?3) AS heard,
   (SELECT MAX(updatedAt) FROM session s WHERE s.userId = p.id) AS seen, ${untilSql} AS until FROM p`;
 const one = async (env, since, email, now) => { const r = await env.DB.prepare(`${PEOPLE(now, licensed(env))} ${FULL} WHERE p.email = ?4`).bind(...lists(env), since, email).first(); return r && show(r, (await settings(env.DB)).planes); };
+/** Cuántas cuentas hay de cada clase, sin contar dueños ni equipo, y cuánta IA de este mes gastaron los dueños y el equipo (micro-dólares). */
+export async function census(env, since, now) {
+  await env.DB.prepare(TABLE).run(); await planTable(env.DB);
+  const r = await env.DB.prepare(`${PEOPLE(now, licensed(env))} SELECT COALESCE(SUM(grp = 'cliente' AND plan = ''), 0) AS free, COALESCE(SUM(plan = 'musico'), 0) AS musico, COALESCE(SUM(plan = 'pro'), 0) AS pro,
+    (SELECT COALESCE(SUM(x.cost_micro), 0) FROM ai_usage x JOIN p q ON q.id = x.user_id WHERE q.grp <> 'cliente' AND x.created_at >= ?3) AS own FROM p WHERE id IS NOT NULL`).bind(...lists(env), since).first();
+  return { ...r };
+}
 const whole = (v, top) => Number.isInteger(v) && v >= 0 && v <= top;
 
 /** Atiende /api/cuentas. since: el comienzo del mes; schema: crea la tabla del gasto. Devuelve { status, body }. */

@@ -220,6 +220,38 @@ git push                    # dispara el despliegue automático también
 - **Pruebas:** `npm test`. Los tres servicios se probaron con respuestas de mentira, no con ellos de verdad. El FLAC se comparó con el WAV usando ffmpeg, en 16 y 24 bits, y es idéntico.
 - **Orden al publicar:** primero este servidor, después el estudio.
 
+## La voz de Calíope y la cabina (1 ene 2027, publicada con el sí del Owner)
+
+- `/api/ai/voz` (`src/voz.js`): lo que Calíope escribe, dicho en voz alta. Usa las voces Aura 2 de Deepgram en Workers AI: no hace falta otra clave. Cuesta US$0,03 por cada mil letras: una respuesta normal gasta 1 o 2 créditos. Tres voces por idioma: clara, serena y cálida. Máximo 700 letras por vez y 20 veces por minuto. Si falla, no cobra.
+- Se prende y se apaga junto con Calíope en el menú de los dueños, respeta el tope del mes que ellos pongan y su gasto sale aparte, como «La voz de Calíope».
+- `/api/ai/letra?uso=charla`: el mismo oído de la letra, pero avisado de que le van a hablar de música. Gasta de los minutos de letra de la persona.
+- `src/caliope.js`: ahora sabe de mezcla y puede proponer cambios en la cabina: volumen, silencio, lado, distancia, tono, parejo, limpiezas, afinar, tiempo, espacio, acabado y fuerza. Todo con límites; lo que pida fuera de la lista se descarta en el estudio.
+- El cuaderno del estudio ya trae «Empezar una canción».
+- **Pruebas:** `npm test`, 104 bien. **Sin probar:** cómo suenan las voces de verdad y las respuestas de la IA real.
+- **Orden al publicar:** primero este servidor, después el estudio. No hay secretos nuevos.
+
+## Reparto y ganancias (2027-01-01, publicado)
+- **`src/ganancias.js`** (`/api/ganancias`): reportes de la distribuidora, lo que le toca a cada artista y los pagos anotados. Dinero en micro-dólares; el redondeo favorece al artista. Tablas `earn_reports`, `earn_rows` y `earn_payouts`. Las filas de un reporte solo cuentan cuando el reporte quedó guardado.
+- **El reparto:** ajuste `comision` en `studio_settings` (1500 es 15 %), vacío hasta que los dueños lo decidan. El artista lo acepta con `POST /api/tiendas/acepto` y queda fijo por canción en `store_deals`. Sin eso, un envío de verdad responde `sin_reparto`; en el ambiente de pruebas no hace falta.
+- Una canción que está en las tiendas no se borra (`en_tiendas`).
+- **Por confirmar:** el formato del reporte de Too Lost, y si entrega el ISRC o el UPC en cada fila: por ahí se une con la canción. El ISRC se conoce después de pedir «Ver en qué va».
+
+## Confirmar el correo y recuperar la contraseña (1 ene 2027, publicada con el sí del Owner, apagada hasta tener la clave)
+
+- **Apagado hasta que el Owner ponga `STUDIO_RESEND_API_KEY` y `STUDIO_MAIL_FROM`** (los dos como Secret, después de confirmar el dominio en Resend). Apagado, las cuentas funcionan igual que antes.
+- Todo `/api/auth` pasa por `src/puerta.js`: una lista cerrada de ocho entradas, los topes y después Better Auth. `src/correo.js` arma y manda los correos. `GET /api/correo` dice si ya está prendido.
+- **Las cuentas que ya existen no quedan por fuera:** la primera vez que se usa prendido se anota la hora en `studio_mail`; una cuenta anterior entra sin confirmar nada y su sesión abierta sigue. Confirmar es opcional para ellas.
+- **Un código de 6 números, no un enlace:** sirve 15 minutos, una sola vez, con 3 errores como máximo, y en la base solo queda su huella. El enlace abriría otra ventana y la sesión no pasa de una a otra (en el iPad, fuera de la aplicación).
+- Crear una cuenta y recuperar terminan igual: código + contraseña. Así, si alguien abrió antes una cuenta con un correo ajeno, la pierde cuando llega su dueño. Cambiar la contraseña cierra todas las sesiones y manda un aviso.
+- **No se dice si un correo existe:** misma respuesta, mismos topes y un solo error para código malo, vencido, gastado o sin cuenta.
+- **Topes, en la base (`auth_brake`, sin guardar correos ni conexiones a la vista):** entrar, 10 por correo y conexión y 60 por conexión cada 15 minutos; códigos, 15 y 60 cada 15 minutos; correos, 5 por hora y 10 al día por dirección, y 20 por hora por conexión; cuentas nuevas, 30 por hora por conexión. Los de entrar y crear cuenta valen también con los correos apagados.
+- En los correos no va el nombre ni nada escrito por la persona, para que nadie los use para mandar mensajes ajenos.
+- Si Resend falla, se dice («no están saliendo los correos») y no se insiste durante dos minutos. Las cuentas que ya están confirmadas siguen entrando.
+- **Precios leídos el 31 dic 2026:** Resend, gratis hasta 3.000 correos al mes y 100 al día; después US$20 por 50.000. Cloudflare, 3.000 incluidos en su plan pago y US$0,35 por cada mil. Postmark, 100 gratis y US$15 por 10.000. Brevo, 300 al día gratis y desde US$9. Amazon, US$0,10 por cada mil, con más trámite. Cambiar de servicio es cambiar una función (`post`).
+- **Probado:** `npm test` con Better Auth de verdad, y el Cloudflare local con su base: la cuenta creada apagado entra después de prenderlo. **Sin probar:** un correo real (faltan la cuenta, la clave y el dominio) y la base publicada.
+- **En «Conexiones»**, el menú de los dueños, sale «Correos de las cuentas» con sus dos claves y su prueba.
+- Orden al publicar: este servidor y el estudio; las claves, al final.
+
 ## Mi nube: karaokes, audios y el trabajo del Estudio (1 ene 2027, sin publicar)
 
 - `/api/nube` (`src/nube.js`): guarda por cuenta los karaokes, los audios, los álbumes, las portadas, los enlaces y el trabajo del Estudio. Los archivos van en pedazos de hasta 8 MB con su huella (SHA-256): si se corta el internet sigue donde iba, y lo repetido no se guarda dos veces.
@@ -227,5 +259,5 @@ git push                    # dispara el despliegue automático también
 - Topes, en `SPACE`: Gratis 1 GB, Músico 10 GB, Pro 50 GB, y 100 GB entre todos. **Son una propuesta: los decide el Owner.** Las grabaciones de los canales cuentan en el espacio, pero nunca se rechazan.
 - Costo en R2 (leído en developers.cloudflare.com/r2/pricing el 31 dic 2026): US$0,0185 por GB al mes, bajar es gratis y los primeros 10 GB también. Lleno: 2, 19 y 93 centavos de dólar al mes por persona. El tope de 100 GB cuesta menos de 2 dólares al mes.
 - Se crean solas las tablas `cloud_pieces`, `cloud_things` y `cloud_swept`, y la columna `size` en `tracks`. No pide secretos nuevos.
-- Pruebas: `npm test`, 105 bien, y un recorrido completo con el motor local de Cloudflare (D1 y R2). **Sin probar:** la cuenta real de Cloudflare.
+- Pruebas: `npm test`, 127 bien, y un recorrido completo con el motor local de Cloudflare (D1 y R2). **Sin probar:** la cuenta real de Cloudflare.
 - Orden al publicar: primero este servidor, después el estudio.
