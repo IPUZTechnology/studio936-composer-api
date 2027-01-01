@@ -3,6 +3,7 @@
 //   GET  /api/ai  -> si esta cuenta tiene IA y cuántos créditos le quedan este mes
 //   POST /api/ai  { task, prompt } -> { data, credits }
 //   POST /api/ai/letra             -> la letra de un audio, en src/oido.js
+//   POST /api/ai/voz               -> la voz de Calíope, en src/voz.js
 //
 // Igual que en Autopilot: el modelo económico de Claude para lo sencillo, el fuerte para lo difícil, y
 // OpenAI de respaldo si Claude falla. Con una sola de las dos claves también funciona.
@@ -98,10 +99,10 @@ async function reserve(db, row, since, now, limit) {
     SELECT ?1, ?2, ?3, 'pidiendo', ?4, ?5, ?6
     WHERE (SELECT COALESCE(SUM(credits), 0) FROM ai_usage WHERE user_id = ?2 AND created_at >= ?7) + ?4 <= ?8
       AND (SELECT COALESCE(SUM(cost_micro), 0) FROM ai_usage WHERE created_at >= ?7) + ?5 <= ?9
-      AND (SELECT COUNT(*) FROM ai_usage WHERE user_id = ?2 AND task <> 'letra' AND created_at > ?6 - 60000) < ?10`)
+      AND (SELECT COUNT(*) FROM ai_usage WHERE user_id = ?2 AND task NOT IN ('letra', 'voz') AND created_at > ?6 - 60000) < ?10`)
     .bind(row.id, row.user, row.task, row.credits, row.cost, now, since, limit, MONTH_CAP_MICRO, PER_MINUTE).run();
   if (r.meta.changes) return null;
-  const minute = await db.prepare("SELECT COUNT(*) AS n FROM ai_usage WHERE user_id = ? AND task <> 'letra' AND created_at > ?").bind(row.user, now - 60000).first();
+  const minute = await db.prepare("SELECT COUNT(*) AS n FROM ai_usage WHERE user_id = ? AND task NOT IN ('letra', 'voz') AND created_at > ?").bind(row.user, now - 60000).first();
   if (minute.n >= PER_MINUTE) return "despacio";
   return (await usedBy(db, row.user, since)) + row.credits > limit ? "sin_creditos" : "tope_estudio";
 }
@@ -115,7 +116,7 @@ export async function handleAI(request, env, user, deps = {}) {
     if (!may.ia && !may.letra && !may.canales) return { status: 200, body: { ready: false, reason: "sin_plan" } };
     await schema(env.DB);
     // La letra (src/oido.js) y separar canales (lo hace el navegador) no necesitan clave.
-    const text = may.ia ? Object.keys(TASKS).filter((t) => routeFor(env, t).length) : [], tasks = [...text, ...(may.letra && env.AI ? ["letra"] : []), ...(may.canales ? ["canales"] : [])];
+    const text = may.ia ? Object.keys(TASKS).filter((t) => routeFor(env, t).length) : [], tasks = [...text, ...(text.includes("caliope") && env.AI ? ["voz"] : []), ...(may.letra && env.AI ? ["letra"] : []), ...(may.canales ? ["canales"] : [])];
     return { status: 200, body: { ready: tasks.length > 0, ...(may.ia && !text.length ? { reason: "sin_clave" } : {}), plan: may.group, ...(may.owner ? { owner: true } : {}), tasks, ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
   }
   if (request.method !== "POST") return { status: 405, body: { error: "metodo" } };
