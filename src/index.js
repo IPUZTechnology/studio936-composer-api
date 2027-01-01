@@ -232,6 +232,8 @@ export default {
     if (url.pathname === "/api/pagos/autopilot") {
       try { const r = await handlePayNotice(request, env); return new Response(JSON.stringify(r.body), { status: r.status, headers: { "Content-Type": "application/json" } }); }
       catch (e) { console.error("Pagos", e && e.name); return new Response('{"error":"interno"}', { status: 500, headers: { "Content-Type": "application/json" } }); }
+    }
+
     // Lo de los dueños: solo desde la página del estudio y solo ellos.
     if (/^\/api\/duenos(\/|$)/.test(url.pathname)) {
       if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
