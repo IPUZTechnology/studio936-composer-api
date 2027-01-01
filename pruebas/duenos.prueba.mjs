@@ -19,12 +19,12 @@ const link = async (e, id) => (await go(e, "GET", "/conexiones")).body.links.fin
 
 test("solo los dueños, en todas las puertas", async () => {
   const e = env();
-  for (const [w, p, b] of [["GET", ""], ["GET", "/conexiones"], ["GET", "/gasto"], ["GET", "/planes"], ["PUT", "/conexiones", { id: "letra", on: false }], ["PUT", "/tope", { dolares: 900 }], ["PUT", "/planes", {}], ["POST", "/probar", { id: "caliope" }]]) { assert.equal((await go(e, w, p, b, ana)).status, 403, p); assert.equal((await go(e, w, p, b, null)).status, 401, p); }
+  for (const [w, p, b] of [["GET", ""], ["GET", "/conexiones"], ["GET", "/gasto"], ["GET", "/planes"], ["GET", "/negocio"], ["PUT", "/negocio", { invested: 1 }], ["PUT", "/conexiones", { id: "letra", on: false }], ["PUT", "/tope", { dolares: 900 }], ["PUT", "/planes", {}], ["POST", "/probar", { id: "caliope" }]]) { assert.equal((await go(e, w, p, b, ana)).status, 403, p); assert.equal((await go(e, w, p, b, null)).status, 401, p); }
   assert.equal((await go(env({ STUDIO_OWNERS: undefined }), "GET", "")).status, 403); assert.equal((await go(e, "GET", "/otra")).status, 404); assert.equal((await go(e, "DELETE", "/tope", {})).status, 405);
 });
 test("el resumen dice qué espera y cuánto va", async () => {
   const e = env(); await use(e, ana, "caliope", 2e6, NOW); await use(e, ana, "caliope", 9e6, JAN - 1);
-  assert.deepEqual((await go(e, "GET", "")).body, { waiting: 0, reports: 0, missing: 4, spent: 2e6, cap: 10e6 }); // RoEx, Music AI, Autopilot y Too Lost
+  assert.deepEqual((await go(e, "GET", "")).body, { waiting: 0, reports: 0, pays: 0, missing: 4, spent: 2e6, cap: 10e6 }); // RoEx, Music AI, Autopilot y Too Lost
 });
 test("las claves nunca salen: solo si están puestas", async () => {
   const e = env(), t = JSON.stringify((await go(e, "GET", "/conexiones")).body); assert.ok(!t.includes("secreto-inventado"));
@@ -69,4 +69,15 @@ test("el dueño ve y resuelve los reportes", async () => {
   const e = env(), st = (way, p, u, b) => handleStage(new Request("https://x/api/escenario" + p, { method: way, ...(b ? { body: JSON.stringify(b) } : {}) }), e, u, { now: () => NOW }); await st("GET", "/mio", jefe);
   e.DB.raw.prepare("INSERT INTO stage_songs (id, user_id, title, see, who, reports, hidden, created_at, updated_at) VALUES ('abcdefghijklmnopqrst', 'u9', 'Último bus', 'portada', 'todos', 3, 1, 1, 1)").run(); assert.equal((await go(e, "GET", "")).body.reports, 1);
   assert.equal((await st("GET", "/mio", jefe)).body.reported.length, 1); assert.equal((await st("GET", "/mio", ana)).body.reported, undefined); await st("PUT", "/abcdefghijklmnopqrst", ana, { hidden: false }); assert.equal((await go(e, "GET", "")).body.reports, 1); await st("PUT", "/abcdefghijklmnopqrst", jefe, { hidden: false }); assert.equal((await go(e, "GET", "")).body.reports, 0);
+});
+
+test("Negocio: cuenta lo real y guarda solo lo que se toca", async () => {
+  const e = env({ STUDIO_PAY_SECRET: "secreto-de-mentira-123" }); await go(e, "GET", "/negocio"); // crea las tablas
+  for (const [i, m] of [["u3", "leo@ejemplo.com"], ["u4", "sara@ejemplo.com"], ["u5", "tomas@ejemplo.com"]]) e.DB.raw.prepare('INSERT INTO "user" VALUES (?, ?, ?)').run(i, i, m);
+  const pay = (ref, who, plan, amount, at, state = "activo") => e.DB.raw.prepare("INSERT INTO plan_pays (ref, account, payer, plan, months, state, amount, receipt, paid_at, from_at, starts, ends) VALUES (?, ?, ?, ?, 1, ?, ?, '', ?, ?, ?, ?)").run(ref, who, who, plan, state, amount, at, at, at, at + 31 * 864e5);
+  pay("a", "leo@ejemplo.com", "musico", "12 USD", NOW - 1000); pay("b", "sara@ejemplo.com", "pro", "96000 COP", NOW - 1000); pay("c", "nadie@ejemplo.com", "pro", "24 USD", NOW - 1000); pay("d", "leo@ejemplo.com", "pro", "24 USD", NOW - 1000, "devuelto"); pay("v", "sara@ejemplo.com", "musico", "12 USD", JAN - 1);
+  await use(e, jefe, "caliope", 500, NOW); await use(e, ana, "melodia", 200, NOW); await use(e, { id: "u3" }, "caliope", 70, NOW); await use(e, { id: "borrado" }, "caliope", 5, NOW);
+  assert.deepEqual((await go(e, "GET", "/negocio")).body.real, { free: 1, musico: 1, pro: 1, own: 700, clients: 75, dollars: 36, pays: 2, others: 1 }); assert.equal((await go(e, "GET", "")).body.pays, 1);
+  await go(e, "PUT", "/negocio", { invested: 4500, free: 900 }); await go(e, "PUT", "/negocio", { use: .4, free: null }); assert.deepEqual((await go(e, "GET", "/negocio")).body.saved, { invested: 4500, use: .4 });
+  for (const b of [{}, { otra: 1 }, { use: 2 }, { invested: -1 }, { invested: "9" }, { __proto__: null, toString: 1 }]) assert.equal((await go(e, "PUT", "/negocio", b)).status, 400); assert.deepEqual((await go(e, "GET", "/negocio")).body.saved, { invested: 4500, use: .4 });
 });
