@@ -7,14 +7,24 @@
 // STUDIO_PAY_SECRET (secreto): el que da Autopilot al elegir la conexión del aviso. Sin él no se recibe nada: la venta queda apagada.
 // El plan se reconoce por el código (SKU) del producto en Autopilot: S936-MUSICO-MES, S936-MUSICO-ANO, S936-PRO-MES, S936-PRO-ANO.
 // Se guarda un renglón por pago y las fechas se calculan otra vez con todos los pagos de la cuenta: por eso un aviso repetido,
-// tarde o una devolución no descuadran nada.
+// tarde o una devolución no descuadran nada. Una devolución, aunque sea de una parte, cierra ese pago.
+// Lo que trae cada plan (créditos, minutos y canciones para separar) lo ponen los dueños: settings(db).planes, en src/ajustes.js.
+//
+// Lo que tiene que mandar Autopilot, con la firma del cuerpo tal como sale (sha256= y el HMAC-SHA256 en hexadecimal):
+//   { type: "payment.received" | "payment.refunded", mode: "live", occurredAt,
+//     payment: { ref, payerEmail, amount, currency, paidAt, receiptNo }, record: { lines: [{ sku, qty: 1 }] } }
+// ref es siempre el mismo para un pago y su devolución. Cada mes o año que se cobra es un pago nuevo, con otro ref.
+import { settings } from "./ajustes.js";
 
-export const PLANS = { musico: { rank: 1, credits: 300, minutes: 120 }, pro: { rank: 2, credits: 1000, minutes: 600 } };
+export const PLANS = { musico: { rank: 1 }, pro: { rank: 2 } };
+/** Días de espera después de vencido: el cobro del mes siguiente puede tardar, y mientras tanto no se le corta a quien sí está pagando. */
+export const GRACE = 3 * 864e5;
 const SKU = /^S936-(MUSICO|PRO)-(MES|ANO)$/, MAX = 64000, PAGE = 50;
 const TABLE = `CREATE TABLE IF NOT EXISTS plan_pays (
   ref TEXT PRIMARY KEY, account TEXT NOT NULL, payer TEXT NOT NULL, plan TEXT NOT NULL, months INTEGER NOT NULL, state TEXT NOT NULL,
   amount TEXT NOT NULL, receipt TEXT NOT NULL, paid_at INTEGER NOT NULL, from_at INTEGER NOT NULL, starts INTEGER, ends INTEGER, changed_by TEXT)`;
-export const planTable = async (db) => { await db.prepare(TABLE).run(); await db.prepare("CREATE INDEX IF NOT EXISTS plan_pays_account ON plan_pays (account)").run(); };
+const ready = new WeakSet();
+export const planTable = async (db) => { if (ready.has(db)) return; await db.prepare(TABLE).run(); await db.prepare("CREATE INDEX IF NOT EXISTS plan_pays_account ON plan_pays (account)").run(); ready.add(db); };
 const text = (v, n) => (typeof v === "string" ? v.replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, n) : ""), mail = (v) => text(v, 250).toLowerCase();
 const time = (v) => { const t = v == null || v === "" ? NaN : new Date(typeof v === "number" && v < 1e11 ? v * 1000 : v).getTime(); return Number.isFinite(t) ? t : null; };
 
@@ -44,16 +54,16 @@ async function settle(db, account) {
 }
 
 // El plan vigente de cada cuenta: el mayor de los que cubren este momento, y hasta cuándo va contando lo ya renovado.
-export const planSql = (now) => `(SELECT account, CASE MAX(CASE plan WHEN 'pro' THEN 2 ELSE 1 END) WHEN 2 THEN 'pro' ELSE 'musico' END AS plan FROM plan_pays WHERE state = 'activo' AND starts <= ${Math.trunc(now)} AND ends > ${Math.trunc(now)} GROUP BY account)`;
+export const planSql = (now) => `(SELECT account, CASE MAX(CASE plan WHEN 'pro' THEN 2 ELSE 1 END) WHEN 2 THEN 'pro' ELSE 'musico' END AS plan FROM plan_pays WHERE state = 'activo' AND starts <= ${Math.trunc(now)} AND ends > ${Math.trunc(now - GRACE)} GROUP BY account)`;
 export const untilSql = "(SELECT MAX(ends) FROM plan_pays x WHERE x.account = p.email AND x.state = 'activo' AND x.plan = p.plan)";
-export const planOf = (plan, until) => (Object.hasOwn(PLANS, plan || "") ? { id: plan, until, credits: PLANS[plan].credits, minutes: PLANS[plan].minutes } : null);
+export const planOf = (plan, until, planes) => (Object.hasOwn(PLANS, plan || "") ? { id: plan, until, credits: planes[plan].credits, minutes: planes[plan].minutes, songs: planes[plan].songs } : null);
 
 /** El plan pagado de esta cuenta ahora mismo, o null. */
 export async function activePlan(env, email, now = Date.now()) {
   await planTable(env.DB);
   if (await env.DB.prepare("SELECT 1 AS si FROM plan_pays WHERE account = ? AND state = 'activo' AND starts IS NULL LIMIT 1").bind(email).first()) await settle(env.DB, email);
   const r = await env.DB.prepare(`SELECT p.*, ${untilSql} AS until FROM (SELECT account AS email, plan FROM ${planSql(now)} WHERE account = ?) p`).bind(email).first();
-  return r ? planOf(r.plan, r.until) : null;
+  return r ? planOf(r.plan, r.until, (await settings(env.DB)).planes) : null;
 }
 
 async function signed(secret, body, header) {

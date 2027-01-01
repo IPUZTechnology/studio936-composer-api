@@ -25,15 +25,15 @@ const TABLE = `CREATE TABLE IF NOT EXISTS motor_jobs (id TEXT PRIMARY KEY, user_
 export async function handleMotor(request, env, user, deps = {}) {
   try { return await route(request, env, user, deps.now ? deps.now() : Date.now(), deps.fetch || fetch); } catch (e) { if (e && e.motor) return no(e.status || 502, e.motor); throw e; }
 }
-const web = (u) => { try { return new URL(u).protocol === "https:" ? u : null; } catch (_) { return null; } };
+export const web = (u) => { try { return new URL(u).protocol === "https:" ? u : null; } catch (_) { return null; } };
 async function ask(env, get, path, data) {
   let r; try { r = await get(BASE + path, { method: "POST", headers: { "Content-Type": "application/json", "X-API-Key": env.STUDIO_ROEX_API_KEY }, body: JSON.stringify(data), signal: AbortSignal.timeout(60000) }); } catch (_) { throw { motor: "red" }; }
   if (r.status === 202) return null; if (r.ok) return r.json().catch(() => { throw { motor: "motor" }; }); console.error("Motor", path, r.status); throw { motor: r.status === 402 ? "saldo" : r.status === 401 || r.status === 403 ? "sin_motor" : r.status === 429 ? "limite" : "motor" };
 }
 // Mira el comienzo sin guardar el archivo en memoria: si no es un WAV de verdad, no sale de aquí.
-async function peek(stream, size) {
+export async function peek(stream, size, tell) {
   const r = stream.getReader(), got = []; let n = 0; while (n < 4096 && n < size) { const { done, value } = await r.read(); if (done) break; got.push(value); n += value.length; }
-  const head = new Uint8Array(n); let at = 0; for (const x of got) { head.set(x, at); at += x.length; } if (!wavInfo(head)) { r.cancel().catch(() => {}); return null; }
+  const head = new Uint8Array(n); let at = 0; for (const x of got) { head.set(x, at); at += x.length; } const info = wavInfo(head); if (!info) { r.cancel().catch(() => {}); return null; } tell?.(info);
   const all = new ReadableStream({ start(c) { c.enqueue(head); }, async pull(c) { const { done, value } = await r.read(); if (done) c.close(); else c.enqueue(value); }, cancel: (why) => r.cancel(why) });
   return typeof FixedLengthStream === "function" ? all.pipeThrough(new FixedLengthStream(size)) : all; // el almacén de RoEx pide saber el tamaño
 }

@@ -15,7 +15,8 @@
 // a la vez no pasen el tope. Al terminar se deja lo real. Un pedido que falla no le cuesta créditos a la
 // persona, pero su costo sí cuenta en el tope de dinero del estudio.
 import Anthropic from "@anthropic-ai/sdk";
-import { accessOf } from "./cuentas.js";
+import { accessOf, licensed } from "./cuentas.js";
+import { settings } from "./ajustes.js";
 import { CUADERNO, FORMA } from "./caliope.js";
 
 const MILLION = 1e6;
@@ -114,9 +115,10 @@ export async function handleAI(request, env, user, deps = {}) {
   if (request.method === "GET") {
     if (!may.ia && !may.letra && !may.canales) return { status: 200, body: { ready: false, reason: "sin_plan" } };
     await schema(env.DB);
-    // La letra (src/oido.js) y separar canales (lo hace el navegador) no necesitan clave.
-    const text = may.ia ? Object.keys(TASKS).filter((t) => routeFor(env, t).length) : [], tasks = [...text, ...(may.letra && env.AI ? ["letra"] : []), ...(may.canales ? ["canales"] : [])];
-    return { status: 200, body: { ready: tasks.length > 0, ...(may.ia && !text.length ? { reason: "sin_clave" } : {}), plan: may.group, ...(may.plan ? { paid: { id: may.plan.id, until: may.plan.until } } : {}), ...(may.owner ? { owner: true } : {}), tasks, ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
+    // La letra (src/oido.js) no necesita clave. Separar canales: con la clave lo hace el servidor (src/separar.js); sin ella, el navegador.
+    const split = may.canales && (await settings(env.DB)).prendidas.separar;
+    const text = may.ia ? Object.keys(TASKS).filter((t) => routeFor(env, t).length) : [], tasks = [...text, ...(may.letra && env.AI ? ["letra"] : []), ...(split ? ["canales"] : [])];
+    return { status: 200, body: { ready: tasks.length > 0, ...(may.ia && !text.length ? { reason: "sin_clave" } : {}), plan: may.group, ...(may.plan ? { paid: { id: may.plan.id, until: may.plan.until } } : {}), ...(may.owner ? { owner: true } : {}), tasks, ...(split ? { separar: licensed(env) ? "nube" : "equipo" } : {}), ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
   }
   if (request.method !== "POST") return { status: 405, body: { error: "metodo" } };
   if (!may.ia) return { status: 403, body: { error: "sin_plan" } };

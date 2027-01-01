@@ -18,6 +18,8 @@
 //
 //   *    /api/revision/*   -> la revisión antes de publicar (src/revision.js), con sesión
 //   *    /api/motor/*      -> el motor profesional del Estudio (src/motor.js), con sesión
+//   *    /api/separar/*    -> separar una canción en sus canales, con licencia (src/separar.js), con sesión
+//   *    /api/tiendas/*    -> llevar a las tiendas lo aprobado, por un distribuidor (src/tiendas.js)
 //
 //   Fase B — Composiciones (requieren sesión activa):
 //   GET    /api/compositions      -> lista TUS composiciones
@@ -40,6 +42,8 @@ import { handleLyrics } from "./oido.js";
 import { handleStage } from "./escenario.js";
 import { handleReview } from "./revision.js";
 import { handleMotor } from "./motor.js";
+import { handleSplit } from "./separar.js";
+import { handleStores } from "./tiendas.js";
 
 function json(data, status = 200, request = null) {
   const origin = request ? request.headers.get("Origin") : null;
@@ -242,18 +246,17 @@ export default {
       }
     }
 
-    // El Escenario, la revisión y el motor profesional. Escribir, solo desde la página del estudio; leer lo público del Escenario no pide cuenta.
-    const review = /^\/api\/revision(\/|$)/.test(url.pathname);
-    const motor = /^\/api\/motor(\/|$)/.test(url.pathname);
-    if (motor || review || /^\/api\/escenario(\/|$)/.test(url.pathname)) {
+    // El Escenario, la revisión, el motor profesional, separar canales y las tiendas. Escribir, solo desde la página del estudio; leer lo público del Escenario no pide cuenta.
+    const part = /^\/api\/(motor|revision|separar|tiendas|escenario)(\/|$)/.exec(url.pathname)?.[1];
+    if (part) {
       if (request.method !== "GET" && !TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
       try {
-        const session = await requireSession(request, env), r = await (motor ? handleMotor : review ? handleReview : handleStage)(request, env, session && session.user);
+        const session = await requireSession(request, env), handle = { motor: handleMotor, revision: handleReview, separar: handleSplit, tiendas: handleStores, escenario: handleStage }[part], r = await handle(request, env, session && session.user);
         if (!("stream" in r)) return json(r.body, r.status, request);
         const h = new Headers(r.headers); h.set("Access-Control-Allow-Origin", request.headers.get("Origin") || "*"); h.set("Access-Control-Allow-Credentials", "true"); h.set("Vary", "Origin");
         return new Response(r.stream, { status: r.status, headers: h });
       } catch (e) {
-        console.error(motor ? "Motor" : review ? "Revisión" : "Escenario", e && e.name);
+        console.error(part, e && e.name);
         return json({ error: "interno" }, 500, request);
       }
     }
