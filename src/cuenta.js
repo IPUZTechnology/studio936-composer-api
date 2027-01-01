@@ -13,7 +13,9 @@
 // no el correo. Solo si alguna canción estuvo en las tiendas quedan también el nombre y el correo: las tiendas pagan con meses de atraso.
 // El gasto de IA queda sin dueño, porque suma en el tope del mes.
 //
-// Si se corta a la mitad no queda a medias: la sesión y la cuenta se borran de últimas, así que la persona entra y lo pide otra vez.
+// No puede quedar a medias: todos los renglones de la base se borran en un solo paso (db.batch: o todo o nada), junto con la sesión y la cuenta,
+// y en ese mismo paso queda anotado qué archivos sobran (closed_files). Un corte antes deja la cuenta intacta; uno después deja solo archivos sin dueño,
+// que nadie puede abrir y que borra tidy, ahí mismo o en la limpieza de cada hora (scheduled en src/index.js).
 import { createAuth } from "./auth.js";
 import { isOwner } from "./cuentas.js";
 import { brake, mailState, post, seal } from "./correo.js";
@@ -27,7 +29,8 @@ async function schema(db) {
   if (ready.has(db)) return;
   for (const q of ["CREATE TABLE IF NOT EXISTS legal_yes (user_id TEXT NOT NULL, what TEXT NOT NULL, version INTEGER NOT NULL, print TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, what, version, print))",
     // state: borrando o hecha. contact: nombre y correo, solo si las tiendas le pueden deber algo todavía.
-    "CREATE TABLE IF NOT EXISTS closed_accounts (user_id TEXT PRIMARY KEY, mail TEXT NOT NULL, contact TEXT, state TEXT NOT NULL, at INTEGER NOT NULL)"]) await db.prepare(q).run();
+    "CREATE TABLE IF NOT EXISTS closed_accounts (user_id TEXT PRIMARY KEY, mail TEXT NOT NULL, contact TEXT, state TEXT NOT NULL, at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS closed_files (key TEXT PRIMARY KEY, user_id TEXT NOT NULL)"]) await db.prepare(q).run();
   ready.add(db);
 }
 // Las tablas que ya existen: cada parte del estudio crea las suyas la primera vez que se usa.
@@ -46,33 +49,34 @@ async function look(env, user, has, now) {
 // Dónde hay archivos de una persona: la tabla, sus llaves en R2 y de quién es cada renglón.
 const MINE = "user_id = ?1", OF_MINE = "release_id IN (SELECT id FROM releases WHERE user_id = ?1)";
 const FILES = [["tracks", ["r2_key"], MINE], ["cloud_pieces", ["key"], MINE], ["stage_songs", ["audio_key", "cover_key"], MINE], ["release_versions", ["audio_key", "cover_key"], OF_MINE, "releases"], ["motor_jobs", ["full_key"], MINE]];
-async function wipeFiles(env, id, has) {
-  for (const [table, cols, whose, also] of FILES) {
-    if (!has.has(table) || (also && !has.has(also))) continue;
-    for (const c of cols) for (let last = ""; ;) { // de a 500, para que una cuenta grande no llene la memoria
-      const { results } = await env.DB.prepare(`SELECT DISTINCT ${c} AS k FROM ${table} WHERE ${whose} AND ${c} > ?2 ORDER BY ${c} LIMIT 500`).bind(id, last).all();
-      if (results.length) { await env.MEDIA.delete(results.map((r) => r.k)); last = results.at(-1).k; } if (results.length < 500) break;
-    }
-  }
-}
-async function wipeRows(env, id, email, has, sold) {
-  const run = (table, q, ...a) => (has.has(table) ? env.DB.prepare(q).bind(...a).run() : null);
-  if (has.has("stage_songs")) await run("stage_marks", "DELETE FROM stage_marks WHERE song_id IN (SELECT id FROM stage_songs WHERE user_id = ?)", id);
-  if (has.has("releases")) await run("release_versions", "DELETE FROM release_versions WHERE release_id IN (SELECT id FROM releases WHERE user_id = ?)", id);
-  for (const t of ["tracks", "compositions", "cloud_pieces", "cloud_things", "cloud_swept", "stage_songs", "releases", "separar_jobs"]) await run(t, `DELETE FROM ${t} WHERE user_id = ?`, id);
-  await run("ai_access", "DELETE FROM ai_access WHERE email = ?", email);
-  await run("ai_usage", "UPDATE ai_usage SET user_id = ? WHERE user_id = ?", NOBODY, id);
-  await run("motor_jobs", "UPDATE motor_jobs SET user_id = ?, task = NULL, sample_url = NULL, full_key = NULL, full_url = CASE WHEN full_url IS NULL THEN NULL ELSE '' END WHERE user_id = ?", NOBODY, id);
-  await run("store_sends", "DELETE FROM store_sends WHERE user_id = ? AND (link NOT LIKE '%:real' OR state = 'mal')", id);
+/** Anota los archivos de una persona como sobrantes. Va antes de borrar sus renglones, en el mismo paso. */
+const noteFiles = (db, id, has) => FILES.filter(([t, , , also]) => has.has(t) && (!also || has.has(also))).flatMap(([t, cols, whose]) => cols.map((c) => db.prepare(`INSERT OR IGNORE INTO closed_files (key, user_id) SELECT ${c}, ?1 FROM ${t} WHERE ${whose} AND ${c} <> ''`).bind(id)));
+const LATE = ["tracks", "compositions", "cloud_pieces", "cloud_things"], LATE_FOR = 3600e3; // lo que otro equipo, con la sesión todavía abierta, pudo alcanzar a subir
+function rows(db, id, email, has, sold) {
+  const l = [], run = (table, q, ...a) => { if (has.has(table)) l.push(db.prepare(q).bind(...a)); };
+  if (has.has("stage_songs")) run("stage_marks", "DELETE FROM stage_marks WHERE song_id IN (SELECT id FROM stage_songs WHERE user_id = ?)", id);
+  if (has.has("releases")) run("release_versions", "DELETE FROM release_versions WHERE release_id IN (SELECT id FROM releases WHERE user_id = ?)", id);
+  for (const t of [...LATE, "cloud_swept", "stage_songs", "releases", "separar_jobs"]) run(t, `DELETE FROM ${t} WHERE user_id = ?`, id);
+  run("ai_access", "DELETE FROM ai_access WHERE email = ?", email);
+  run("ai_usage", "UPDATE ai_usage SET user_id = ? WHERE user_id = ?", NOBODY, id);
+  run("motor_jobs", "UPDATE motor_jobs SET user_id = ?, task = NULL, sample_url = NULL, full_key = NULL, full_url = CASE WHEN full_url IS NULL THEN NULL ELSE '' END WHERE user_id = ?", NOBODY, id);
+  run("store_sends", "DELETE FROM store_sends WHERE user_id = ? AND (link NOT LIKE '%:real' OR state = 'mal')", id);
   // Con ventas, el nombre se queda para poder anotarle un pago, pero con otra llave: su página del Escenario deja de existir.
-  if (sold) await run("stage_people", "UPDATE stage_people SET id = ?, about = NULL, channel = NULL, feed = NULL, look = NULL WHERE user_id = ?", code(), id);
-  else for (const t of ["stage_people", "store_deals"]) await run(t, `DELETE FROM ${t} WHERE user_id = ?`, id);
+  if (sold) run("stage_people", "UPDATE stage_people SET id = ?, about = NULL, channel = NULL, feed = NULL, look = NULL WHERE user_id = ?", code(), id);
+  else for (const t of ["stage_people", "store_deals"]) run(t, `DELETE FROM ${t} WHERE user_id = ?`, id);
+  return l;
 }
-const done = (db, id) => db.prepare("UPDATE closed_accounts SET state = 'hecha' WHERE user_id = ?").bind(id).run();
-// Lo que otro equipo alcanzó a subir mientras se borraba, o un cierre que se cortó justo al final.
-async function finish(env, now) {
-  const { results } = await env.DB.prepare(`SELECT user_id AS id FROM closed_accounts WHERE state = 'borrando' AND at < ? AND NOT EXISTS (SELECT 1 FROM "user" u WHERE u.id = closed_accounts.user_id) LIMIT 3`).bind(now).all(), has = results.length && await tablesOf(env.DB);
-  for (const r of results) { await wipeFiles(env, r.id, has); for (const t of ["tracks", "compositions", "cloud_pieces", "cloud_things"]) if (has.has(t)) await env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(r.id).run(); await done(env.DB, r.id); }
+/** Borra los archivos que sobran de las cuentas cerradas. Se puede cortar y repetir sin daño: un archivo sale de la lista solo cuando ya no está. */
+export async function tidy(env, now) {
+  const db = env.DB; await schema(db); const { results: open } = await db.prepare("SELECT user_id AS id, at FROM closed_accounts WHERE state = 'borrando' ORDER BY at LIMIT 20").all(); if (!open.length) return; const has = await tablesOf(db);
+  for (const { id } of open) await db.batch([...noteFiles(db, id, has), ...LATE.filter((t) => has.has(t)).map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(id))]);
+  // Un máster que venía en camino cuando se cerró la cuenta.
+  if (has.has("motor_jobs")) await db.batch([db.prepare("INSERT OR IGNORE INTO closed_files (key, user_id) SELECT full_key, ?1 FROM motor_jobs WHERE user_id = ?1 AND full_key <> ''").bind(NOBODY), db.prepare("UPDATE motor_jobs SET full_key = NULL WHERE user_id = ?").bind(NOBODY)]);
+  for (let i = 0; i < 200; i++) {
+    const { results } = await db.prepare("SELECT key FROM closed_files LIMIT 500").all(); if (!results.length) break; const keys = results.map((r) => r.key);
+    await env.MEDIA.delete(keys); await db.prepare("DELETE FROM closed_files WHERE key IN (SELECT value FROM json_each(?))").bind(JSON.stringify(keys)).run(); if (keys.length < 500) break;
+  }
+  await db.prepare("UPDATE closed_accounts SET state = 'hecha' WHERE at < ? AND user_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM closed_files f WHERE f.user_id = closed_accounts.user_id)").bind(now - LATE_FOR, JSON.stringify(open.map((o) => o.id))).run();
 }
 
 /** A quién se le puede deber algo todavía aunque ya no tenga cuenta: { user_id: { name, email } }. Lo usa src/ganancias.js. */
@@ -80,13 +84,15 @@ export async function gone(db) {
   await schema(db); const { results } = await db.prepare("SELECT user_id AS id, contact FROM closed_accounts WHERE contact IS NOT NULL").all(); return Object.fromEntries(results.map((r) => [r.id, JSON.parse(r.contact)]));
 }
 
-/** Borra todo lo de una persona. Se puede repetir sin daño. */
+/** Cierra la cuenta en un solo paso: o todo o nada. */
 async function close(env, user, has, sold, now) {
-  const db = env.DB, id = user.id, email = user.email.toLowerCase();
-  await db.prepare("INSERT INTO closed_accounts (user_id, mail, contact, state, at) VALUES (?1, ?2, ?3, 'borrando', ?4) ON CONFLICT(user_id) DO UPDATE SET contact = ?3, at = ?4").bind(id, await seal(env, "cerrada|" + email), sold ? JSON.stringify({ name: line(user.name, 60), email }) : null, now).run();
-  await wipeFiles(env, id, has); await wipeRows(env, id, email, has, sold);
-  await db.prepare("DELETE FROM verification WHERE identifier = ?1 OR substr(identifier, -length(?2)) = ?2").bind(email, "-otp-" + email).run();
-  for (const q of ["DELETE FROM session WHERE userId = ?", "DELETE FROM account WHERE userId = ?", 'DELETE FROM "user" WHERE id = ?']) await db.prepare(q).bind(id).run();
+  const db = env.DB, id = user.id, email = user.email.toLowerCase(), one = (q, ...a) => db.prepare(q).bind(...a);
+  await db.batch([
+    one("INSERT INTO closed_accounts (user_id, mail, contact, state, at) VALUES (?1, ?2, ?3, 'borrando', ?4) ON CONFLICT(user_id) DO NOTHING", id, await seal(env, "cerrada|" + email), sold ? JSON.stringify({ name: line(user.name, 60), email }) : null, now),
+    ...noteFiles(db, id, has), ...rows(db, id, email, has, sold),
+    one("DELETE FROM verification WHERE identifier = ?1 OR substr(identifier, -length(?2)) = ?2", email, "-otp-" + email),
+    one("DELETE FROM session WHERE userId = ?", id), one("DELETE FROM account WHERE userId = ?", id), one('DELETE FROM "user" WHERE id = ?', id)
+  ]);
 }
 
 /** Atiende /api/cuenta. Devuelve { status, body }. */
@@ -109,8 +115,8 @@ export async function handleMine(request, env, user, deps = {}) {
   const good = deps.check || (async (password) => { try { await createAuth(env, url.origin).api.verifyPassword({ body: { password }, headers: request.headers }); return true; } catch (e) { if (e?.body?.code === "INVALID_PASSWORD") return false; throw e; } });
   if (!await good(b.clave)) return no(403, "clave");
   await close(env, user, has, s.sold > 0, now);
-  // La cuenta ya no existe. Lo que sigue no cambia la respuesta: si falla, lo termina el próximo cierre.
-  try { await finish(env, now + 1); } catch (e) { console.error("Cuenta", e?.name); }
+  // La cuenta ya no existe. Lo que sigue no cambia la respuesta: si falla, lo termina la limpieza de cada hora.
+  try { await tidy(env, now); } catch (e) { console.error("Cuenta", e?.name); }
   try { if ((await mailState(env, now)).on && user.emailVerified) await post(env, user.email, "cerrada", "", { fetch: deps.fetch, now }); } catch (_) {}
   return ok({ ok: true });
 }

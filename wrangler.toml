@@ -19,6 +19,10 @@ bucket_name = "studio936-escenario-media"
 [ai]
 binding = "AI"
 
+# --- Cada hora: los archivos que sobran de las cuentas cerradas (src/cuenta.js) ---
+[triggers]
+crons = ["17 * * * *"]
+
 # --- Variables de entorno no secretas ---
 [vars]
 ENVIRONMENT = "production"

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { baseCuentas, almacen } from "./ayuda-escenario.mjs";
 import { handleAuth } from "../src/puerta.js";
-import { handleMine } from "../src/cuenta.js";
+import { handleMine, tidy } from "../src/cuenta.js";
 import { handleCloud } from "../src/nube.js";
 import { handleStage } from "../src/escenario.js";
 import { handleReview } from "../src/revision.js";
@@ -55,7 +55,7 @@ test("borra todo lo de esa persona y nada de las demás", async () => {
   // Se busca en todas las tablas y en todas las columnas: ni su id ni su correo, salvo lo que se dice que queda.
   const left = {}; for (const { name } of h.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) for (const r of h.raw.prepare(`SELECT * FROM "${name}"`).all()) if (Object.values(r).some((x) => String(x).includes(ana.id) || String(x).split(/[^\w@.]/).some((w) => w === "ana@ejemplo.com"))) left[name] = (left[name] || 0) + 1;
   assert.deepEqual(left, { closed_accounts: 1, legal_yes: 2, plan_pays: 1 }); assert.equal(h.env.MEDIA.m.size, files / 2); assert.ok(![...h.env.MEDIA.m.keys()].some((k) => k.includes(ana.id)));
-  const c = h.raw.prepare("SELECT * FROM closed_accounts").get(); assert.equal(c.state, "hecha"); assert.equal(c.contact, null); assert.equal((await h.call(ana, "GET", "/api/me")).status, 401);
+  const c = h.raw.prepare("SELECT * FROM closed_accounts").get(); assert.equal(h.n("closed_files"), 0); assert.equal(c.state, "borrando", "una hora más, por si otro equipo venía subiendo"); await tidy(h.env, Date.now() + 3601e3); assert.equal(h.n("closed_accounts", "state = 'hecha'"), 1); assert.equal(c.contact, null); assert.equal((await h.call(ana, "GET", "/api/me")).status, 401);
   assert.equal(h.raw.prepare("SELECT SUM(cost_micro) AS n FROM ai_usage").get().n, 1000, "el gasto sigue contando"); assert.equal(await masters(h.env.DB, 0), 2);
   assert.equal((await h.call(mariana, "GET", "/api/compositions")).d.compositions.length, 1); for (const t of ["tracks", "cloud_things", "cloud_pieces", "stage_songs", "stage_marks", "stage_people", "releases", "release_versions", "ai_access", "verification", "separar_jobs", "session"]) assert.equal(h.n(t), 1, t);
   const otra = await h.enter("ana@ejemplo.com"); assert.notEqual(otra.id, ana.id); assert.equal((await h.call(otra, "GET", "/api/compositions")).d.compositions.length, 0, "puede volver, y empieza de cero"); assert.equal((await h.call(otra, "GET", "/api/cuenta")).d.yes.terminos, null);
@@ -72,9 +72,18 @@ test("no deja borrar a un dueño, ni con canciones en las tiendas, ni con dinero
   h.raw.prepare("INSERT INTO earn_reports VALUES ('r2', 'mayo', 'y', 0, 'Jefe', 1)").run(); h.raw.prepare("INSERT INTO earn_rows VALUES ('r2', ?, ?, 'Faro', 'Spotify', '2027-05', 9, 100, 85)").run(rel, ana.id); const p = (await h.call(jefe, "GET", "/api/ganancias")).d.people[0]; assert.deepEqual([p.closed, p.due], ["ana@ejemplo.com", 85]);
   assert.equal((await h.call(null, "GET", "/api/escenario/artista/" + person)).status, 404); assert.equal((await h.call(jefe, "POST", "/api/ganancias/pago", { id: p.id, micro: 85 })).status, 200);
 });
-test("si se corta a la mitad, la persona entra y lo termina", async () => {
-  const h = await house(), ana = await h.enter("ana@ejemplo.com"); await fill(h, ana); const del = h.env.MEDIA.delete; let n = 0; h.env.MEDIA.delete = async (k) => { if (++n === 2) throw new Error("red"); return del(k); };
-  assert.equal((await h.call(ana, "POST", "/api/cuenta/borrar", { clave: CLAVE })).status, 500); assert.equal((await h.call(ana, "GET", "/api/me")).status, 200); assert.equal((await h.call(ana, "POST", "/api/cuenta/borrar", { clave: CLAVE })).status, 200); assert.equal(h.env.MEDIA.m.size, 0); assert.equal(h.n('"user"'), 0);
+test("un corte no la deja a medias: o queda intacta, o queda borrada", async () => {
+  const h = await house(), ana = await h.enter("ana@ejemplo.com"), go = () => h.call(ana, "POST", "/api/cuenta/borrar", { clave: CLAVE }); await fill(h, ana); const files = h.env.MEDIA.m.size, T = ["tracks", "compositions", "cloud_things", "stage_songs", "stage_marks", "releases", "release_versions", "ai_access", "session"];
+  // Falla el último renglón de la base: no se tocó nada, ni un archivo, y la persona sigue adentro.
+  h.raw.exec(`CREATE TRIGGER corte BEFORE DELETE ON "user" BEGIN SELECT RAISE(ABORT, 'corte'); END`); assert.equal((await go()).status, 500); for (const t of T) assert.equal(h.n(t), 1, t); assert.equal(h.env.MEDIA.m.size, files); assert.equal(h.n("closed_accounts"), 0); assert.equal(h.n("closed_files"), 0); assert.equal((await h.call(ana, "GET", "/api/me")).status, 200); h.raw.exec("DROP TRIGGER corte");
+  // Falla el almacén: la cuenta ya se borró completa, y los archivos los borra la limpieza de cada hora.
+  const del = h.env.MEDIA.delete; h.env.MEDIA.delete = async () => { throw new Error("red"); }; assert.equal((await go()).status, 200); h.env.MEDIA.delete = del; for (const t of T) assert.equal(h.n(t), 0, t); assert.equal(h.env.MEDIA.m.size, files); assert.equal(h.n("closed_files"), files); assert.equal((await h.call(ana, "GET", "/api/me")).status, 401);
+  await worker.scheduled({}, h.env); assert.equal(h.env.MEDIA.m.size, 0); assert.equal(h.n("closed_files"), 0);
+});
+test("lo que otro equipo alcanzó a subir mientras se cerraba también se borra", async () => {
+  const h = await house(), ana = await h.enter("ana@ejemplo.com"), leo = await h.enter("leo@ejemplo.com"); await fill(h, ana); await fill(h, leo); assert.equal((await h.call(ana, "POST", "/api/cuenta/borrar", { clave: CLAVE })).status, 200); const files = h.env.MEDIA.m.size;
+  await h.env.MEDIA.put("tarde", new Uint8Array(3)); h.raw.prepare("INSERT INTO tracks (id, user_id, composition_id, section, instrument, r2_key, created_at) VALUES ('tarde', ?, 'c', 's', 'voz', 'tarde', 1)").run(ana.id); await h.env.MEDIA.put("master", new Uint8Array(3)); h.raw.prepare("UPDATE motor_jobs SET full_key = 'master' WHERE user_id = 'cerrada'").run();
+  await worker.scheduled({}, h.env); assert.equal(h.env.MEDIA.m.size, files, "y lo de Leo sigue"); assert.equal(h.n("tracks"), 1);
 });
 test("adivinar la contraseña tiene tope", async () => {
   const h = await house(), ana = await h.enter("ana@ejemplo.com"); for (let i = 0; i < 10; i++) assert.equal((await h.call(ana, "POST", "/api/cuenta/borrar", { clave: "mala-mala" + i })).status, 403); const r = await h.call(ana, "POST", "/api/cuenta/borrar", { clave: CLAVE }); assert.equal(r.status, 429); assert.ok(r.d.wait > 0); assert.equal(h.n('"user"'), 1);

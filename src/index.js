@@ -57,7 +57,7 @@ import { handleSplit } from "./separar.js";
 import { handleStores } from "./tiendas.js";
 import { handleEarnings } from "./ganancias.js";
 import { handleOwners } from "./duenos.js";
-import { handleMine } from "./cuenta.js";
+import { handleMine, tidy } from "./cuenta.js";
 
 function json(data, status = 200, request = null) {
   const origin = request ? request.headers.get("Origin") : null;
@@ -159,6 +159,9 @@ function rowToTrack(row) {
 }
 
 export default {
+  // Cada hora (wrangler.toml, [triggers]): borra los archivos que sobran de las cuentas cerradas. Sin cuentas cerradas no hace nada.
+  async scheduled(event, env) { await tidy(env, Date.now()); },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
