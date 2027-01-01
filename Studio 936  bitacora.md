@@ -289,7 +289,7 @@ git push                    # dispara el despliegue automático también
 - **Una tabla nueva con `user_id`** tiene que decidirse ahí: `pruebas/cuenta.prueba.mjs` falla si queda por fuera.
 - **Probado en el motor de Cloudflare (workerd, D1 y R2 locales):** `node pruebas/cloudflare-local.mjs`. Varias cuentas, intentos de borrar la de otro, falla de la base en el último renglón y nueve apagones con 1.200 archivos. **Sin probar:** en Cloudflare de verdad.
 
-## Calíope arma la banda en la cabina (1 ene 2027, espera el sí del Owner)
+## Calíope arma la banda en la cabina (1 ene 2027, publicada con el sí del Owner)
 
 - **`src/caliope.js`**: seis acciones nuevas en `DE_CABINA` (`estilo`, `invitar`, `despedir`, `toca`, `instrumento`, `entra`) y el botón `invitar`. El cuaderno explica cuándo usarlas; los músicos y estilos que hay vienen en cada pedido, dentro de `<cabina>`.
 - **`src/cuaderno-estudio.js`**: el manual con «Invitar músicos».
