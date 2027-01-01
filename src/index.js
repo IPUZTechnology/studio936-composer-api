@@ -24,6 +24,8 @@
 //   *    /api/tiendas/*    -> llevar a las tiendas lo aprobado, por un distribuidor (src/tiendas.js)
 //   *    /api/ganancias/*  -> lo que pagan las tiendas y lo que le toca a cada artista (src/ganancias.js), con sesión
 //
+//   *    /api/nube/*       -> Mi nube: karaokes, audios y el trabajo del Estudio (src/nube.js), con sesión
+//
 //   Fase B — Composiciones (requieren sesión activa):
 //   GET    /api/compositions      -> lista TUS composiciones
 //   POST   /api/compositions      -> crea una composición nueva
@@ -48,6 +50,7 @@ import { handleVoice } from "./voz.js";
 import { handleStage } from "./escenario.js";
 import { handleReview } from "./revision.js";
 import { handleMotor } from "./motor.js";
+import { handleCloud } from "./nube.js";
 import { handleSplit } from "./separar.js";
 import { handleStores } from "./tiendas.js";
 import { handleEarnings } from "./ganancias.js";
@@ -109,6 +112,8 @@ async function ensureSchema(env) {
       created_at INTEGER NOT NULL
     )`
   ).run();
+  // Lo que pesa cada grabación, para el espacio de Mi nube (src/nube.js). Las de antes quedan en NULL y se pesan solas.
+  try { await env.DB.prepare("ALTER TABLE tracks ADD COLUMN size INTEGER").run(); } catch (_) {}
 }
 
 // Fase B: helper compartido — confirma que hay sesión activa, o corta con
@@ -270,6 +275,19 @@ export default {
       }
     }
 
+    // Mi nube es privada: solo responde a la página del estudio, también al leer.
+    if (/^\/api\/nube(\/|$)/.test(url.pathname)) {
+      if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
+      try {
+        await ensureSchema(env); const session = await requireSession(request, env), r = await handleCloud(request, env, session && session.user), h = new Headers(json({}, 200, request).headers);
+        if ("stream" in r) for (const [k, v] of Object.entries(r.headers)) h.set(k, v);
+        return new Response("stream" in r ? r.stream : JSON.stringify(r.body), { status: r.status, headers: h });
+      } catch (e) {
+        console.error("Mi nube", e && e.name);
+        return json({ error: "interno" }, 500, request);
+      }
+    }
+
     // El Escenario, la revisión, el motor profesional, separar canales y las tiendas. Escribir, solo desde la página del estudio; leer lo público del Escenario no pide cuenta.
     const part = /^\/api\/(motor|revision|separar|tiendas|ganancias|escenario)(\/|$)/.exec(url.pathname)?.[1];
     if (part) {
@@ -404,11 +422,11 @@ export default {
       const now = Date.now();
       await env.DB.prepare(
         `INSERT INTO tracks
-          (id, user_id, composition_id, section, instrument, label, r2_key, content_type, duration_sec, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          (id, user_id, composition_id, section, instrument, label, r2_key, content_type, duration_sec, created_at, size)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         id, session.user.id, compositionId, section, instrument, label,
-        r2Key, contentType, durationSec, now
+        r2Key, contentType, durationSec, now, audioBuffer.byteLength
       ).run();
 
       return json({ ok: true, id, fileUrl: `/api/tracks/${id}/file` }, 200, request);
