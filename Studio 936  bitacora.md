@@ -206,3 +206,16 @@ git push                    # dispara el despliegue automático también
 - Los dueños ven los reportes del Escenario sin estar en `STUDIO_STAGE_ADMINS`.
 - Prueba: `npm test`, 72 bien. **Sin probar:** los servicios reales (aquí no hay claves) y la base real.
 - Orden al publicar: primero este servidor, después el estudio.
+
+## Conectores para vender (1 ene 2027, en borrador, sin publicar)
+
+- **Pedido del Owner:** «vamos a tener todos los conectores listos». El código queda hecho; cuentas, contratos y claves vienen después. Sin su clave, cada uno está apagado y el estudio sigue como hoy.
+- **Separar canales** (`/api/separar`, `src/separar.js`), con Music AI, la empresa de Moises. Cuesta US$0,07 por minuto y por canal. Cupo de canciones por plan, tope de dinero del mes y la misma canción no se paga dos veces en dos días. Si falla, no le cuesta a la persona. Con la clave puesta, ya se le puede dar a un cliente; sin ella sigue solo para dueños y equipo, en su computador.
+- **Cobros** (`/api/pagos/autopilot` y `/api/cuentas/pagos`, `src/planes.js`): retomado de la rama `claude/planes`. El aviso firmado de Autopilot prende el plan, renovar suma, una devolución lo apaga y se vence solo, con tres días de espera por si el cobro se demora. Lo que trae cada plan sale de los ajustes de los dueños.
+- **Tiendas** (`/api/tiendas`, `src/tiendas.js` lo común, `src/toolost.js` lo de Too Lost): manda exactamente la versión aprobada en Revisión, con el sí del dueño y mínimo 14 días antes. El máster pasa a FLAC sin perder nada (`src/flac.js`). Si se corta, sigue donde iba. Va al ambiente de pruebas hasta que `STUDIO_TOOLOST_REAL` diga "si".
+- **Lo que tiene que mandar Autopilot:** `POST /api/pagos/autopilot` con `X-Autopilot-Signature: sha256=<HMAC-SHA256 del cuerpo, en hexadecimal>`. El cuerpo está escrito al comienzo de `src/planes.js`. Productos con código `S936-MUSICO-MES`, `S936-MUSICO-ANO`, `S936-PRO-MES` y `S936-PRO-ANO`, uno por pago. Cada cobro, también el de cada mes, es un aviso nuevo con otro `ref`; la devolución lleva el mismo `ref`.
+- **Secretos nuevos (los carga el Owner, al final):** `STUDIO_MUSICAI_API_KEY`, `STUDIO_PAY_SECRET`, `STUDIO_TOOLOST_CLIENT_ID` y `STUDIO_TOOLOST_CLIENT_SECRET`. Variables, no secretas: `STUDIO_MUSICAI_WORKFLOW` y `STUDIO_TOOLOST_REAL`.
+- **Por confirmar:** en Music AI, el nombre del flujo de cinco canales de la cuenta, si cobra un trabajo que falla y si deja revender. En Too Lost, todo contra su ambiente de pruebas: su documentación no se pudo leer y se usó una librería abierta hecha por terceros; también cómo recibe la portada y cómo entrega las ganancias, que no se construyó. En Autopilot, que su aviso siga teniendo esa forma.
+- **Ojo:** el tope del mes es de 10 dólares y alcanza para unas 7 canciones separadas. Se sube en la pantalla de los dueños.
+- **Pruebas:** `npm test`. Los tres servicios se probaron con respuestas de mentira, no con ellos de verdad. El FLAC se comparó con el WAV usando ffmpeg, en 16 y 24 bits, y es idéntico.
+- **Orden al publicar:** primero este servidor, después el estudio.

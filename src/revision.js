@@ -29,7 +29,7 @@ const parse = (t, d) => { try { return JSON.parse(t) ?? d; } catch (_) { return 
 const pick = (v, all) => (all.includes(v) ? v : ""), flag = (v) => (v === true || v === false ? v : null);
 
 const ready = new WeakSet();
-async function schema(db) {
+export async function schema(db) {
   await stageSchema(db); if (ready.has(db)) return;
   for (const q of [
     "CREATE TABLE IF NOT EXISTS releases (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)",

@@ -16,7 +16,7 @@
 // persona, pero su costo sí cuenta en el tope de dinero del estudio.
 // El tope y qué está prendido lo deciden los dueños en la Librería (src/ajustes.js).
 import Anthropic from "@anthropic-ai/sdk";
-import { accessOf } from "./cuentas.js";
+import { accessOf, licensed } from "./cuentas.js";
 import { settings } from "./ajustes.js";
 import { CUADERNO, FORMA } from "./caliope.js";
 
@@ -112,15 +112,15 @@ async function reserve(db, row, since, now, limit, cap) {
 export async function handleAI(request, env, user, deps = {}) {
   const now = deps.now ? deps.now() : Date.now(), since = monthStart(now);
   if (!user) return { status: 401, body: { error: "sin_sesion" } };
-  const may = await accessOf(env, user);
+  const may = await accessOf(env, user, now);
   if (request.method === "GET") {
     if (!may.ia && !may.letra && !may.canales) return { status: 200, body: { ready: false, reason: "sin_plan" } };
     await schema(env.DB); const on = (await settings(env.DB)).prendidas;
-    // La letra (src/oido.js) y separar canales (lo hace el navegador) no necesitan clave.
+    // La letra (src/oido.js) no necesita clave. Separar canales: con la clave lo hace el servidor (src/separar.js); sin ella, el navegador.
     const keyed = may.ia ? Object.keys(TASKS).filter((t) => routeFor(env, t).length) : [], text = keyed.filter((t) => on[SWITCH[t]]), tasks = [...text, ...(may.letra && env.AI && on.letra ? ["letra"] : []), ...(may.canales && on.separar ? ["canales"] : [])];
     // off: lo que esta cuenta podría usar y los dueños tienen apagado.
     const off = [...keyed.filter((t) => !on[SWITCH[t]]), ...(may.letra && env.AI && !on.letra ? ["letra"] : []), ...(may.canales && !on.separar ? ["canales"] : [])];
-    return { status: 200, body: { ready: tasks.length > 0, ...(off.length ? { off } : {}), ...(may.ia && !text.length ? { reason: keyed.length ? "apagada" : "sin_clave" } : {}), plan: may.group, ...(may.owner ? { owner: true } : {}), tasks, ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
+    return { status: 200, body: { ready: tasks.length > 0, ...(off.length ? { off } : {}), ...(may.ia && !text.length ? { reason: keyed.length ? "apagada" : "sin_clave" } : {}), plan: may.group, ...(may.plan ? { paid: { id: may.plan.id, until: may.plan.until } } : {}), ...(may.owner ? { owner: true } : {}), tasks, ...(may.canales && on.separar ? { separar: licensed(env) ? "nube" : "equipo" } : {}), ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
   }
   if (request.method !== "POST") return { status: 405, body: { error: "metodo" } };
   if (!may.ia) return { status: 403, body: { error: "sin_plan" } };

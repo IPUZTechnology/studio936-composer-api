@@ -24,11 +24,11 @@ test("solo los dueños, en todas las puertas", async () => {
 });
 test("el resumen dice qué espera y cuánto va", async () => {
   const e = env(); await use(e, ana, "caliope", 2e6, NOW); await use(e, ana, "caliope", 9e6, JAN - 1);
-  assert.deepEqual((await go(e, "GET", "")).body, { waiting: 0, reports: 0, missing: 1, spent: 2e6, cap: 10e6 }); // falta la de RoEx
+  assert.deepEqual((await go(e, "GET", "")).body, { waiting: 0, reports: 0, missing: 4, spent: 2e6, cap: 10e6 }); // RoEx, Music AI, Autopilot y Too Lost
 });
 test("las claves nunca salen: solo si están puestas", async () => {
   const e = env(), t = JSON.stringify((await go(e, "GET", "/conexiones")).body); assert.ok(!t.includes("secreto-inventado"));
-  assert.deepEqual((await link(e, "melodias")).keys, [{ name: "STUDIO_ANTHROPIC_API_KEY", set: true }, { name: "STUDIO_OPENAI_API_KEY", set: false, backup: true }]); assert.equal((await link(e, "melodias")).state, "lista"); assert.equal((await link(e, "master")).state, "falta"); assert.equal((await link(e, "separar")).state, "prueba"); assert.equal((await link(env({ STUDIO_ANTHROPIC_API_KEY: "" }), "caliope")).state, "falta");
+  assert.deepEqual((await link(e, "melodias")).keys, [{ name: "STUDIO_ANTHROPIC_API_KEY", set: true }, { name: "STUDIO_OPENAI_API_KEY", set: false, backup: true }]); assert.equal((await link(e, "melodias")).state, "lista"); assert.equal((await link(e, "master")).state, "falta"); for (const id of ["separar", "cobros", "tiendas"]) assert.equal((await link(e, id)).state, "falta"); assert.equal((await link(env({ STUDIO_MUSICAI_API_KEY: "secreto-inventado" }), "separar")).state, "lista"); assert.equal((await link(env({ STUDIO_ANTHROPIC_API_KEY: "" }), "caliope")).state, "falta");
 });
 test("el gasto de cada servicio suma sus tareas", async () => {
   const e = env(); await use(e, ana, "melodia", 300, NOW); await use(e, ana, "bateria", 200, NOW); await use(e, ana, "letra", 7, NOW); assert.equal((await link(e, "melodias")).micro, 500); assert.equal((await link(e, "letra")).micro, 7);
