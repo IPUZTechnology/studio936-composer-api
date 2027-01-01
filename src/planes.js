@@ -105,6 +105,14 @@ export async function handlePayNotice(request, env, { now = Date.now() } = {}) {
   return out(200, { ok: true });
 }
 
+/** Lo que entró por planes desde ese momento, en dólares; others: pagos en otra moneda, que no se suman. */
+export async function earned(db, since) {
+  await planTable(db); const { results } = await db.prepare("SELECT amount FROM plan_pays WHERE state IN ('activo', 'terminado') AND paid_at >= ?").bind(since).all(), o = { dollars: 0, pays: 0, others: 0 };
+  for (const { amount } of results) { const m = /^(\d+(?:\.\d+)?) USD$/i.exec(amount); if (m) { o.dollars += Number(m[1]); o.pays++; } else o.others++; } o.dollars = Math.round(o.dollars * 100) / 100; return o;
+}
+/** Pagos que nadie está usando: llegaron con un correo que no tiene cuenta. */
+export async function orphans(db) { await planTable(db); return (await db.prepare(`SELECT COUNT(*) AS n FROM plan_pays y WHERE y.state = 'activo' AND NOT EXISTS (SELECT 1 FROM "user" u WHERE lower(u.email) = y.account)`).first()).n; }
+
 const show = (r) => ({ ref: r.ref, email: r.account, payer: r.payer, plan: r.plan, months: r.months, state: r.state === "activo" && !r.starts ? "espera" : r.state, amount: r.amount, receipt: r.receipt, paid: r.paid_at, starts: r.starts, ends: r.ends, changedBy: r.changed_by || "", known: !!r.known });
 const PAYS = `SELECT y.*, EXISTS (SELECT 1 FROM "user" u WHERE lower(u.email) = y.account) AS known FROM plan_pays y`;
 
