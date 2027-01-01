@@ -48,3 +48,7 @@ STUDIO_TOOLOST_REAL = "no"
 #
 # Los de las tiendas (src/toolost.js): STUDIO_TOOLOST_CLIENT_ID y STUDIO_TOOLOST_CLIENT_SECRET (la aplicación que se crea en Too Lost).
 #   Al crearla, su dirección de regreso es BETTER_AUTH_URL + /api/tiendas/regreso
+#
+# Los de los correos de las cuentas (src/correo.js): STUDIO_RESEND_API_KEY (la clave de Resend, solo de enviar) y STUDIO_MAIL_FROM
+#   (de quién salen: Studio 9:36 <cuentas@el-dominio>; también como "Secret", para que publicar no lo borre). Primero se confirma el dominio
+#   en Resend y después se ponen los dos: con ellos puestos, una cuenta nueva no entra sin el código. Las que ya existen siguen igual.

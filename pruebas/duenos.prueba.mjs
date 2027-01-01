@@ -24,7 +24,7 @@ test("solo los dueños, en todas las puertas", async () => {
 });
 test("el resumen dice qué espera y cuánto va", async () => {
   const e = env(); await use(e, ana, "caliope", 2e6, NOW); await use(e, ana, "caliope", 9e6, JAN - 1);
-  assert.deepEqual((await go(e, "GET", "")).body, { waiting: 0, reports: 0, pays: 0, missing: 4, spent: 2e6, cap: 10e6 }); // RoEx, Music AI, Autopilot y Too Lost
+  assert.deepEqual((await go(e, "GET", "")).body, { waiting: 0, reports: 0, pays: 0, missing: 5, spent: 2e6, cap: 10e6 }); // RoEx, Music AI, Autopilot, Too Lost y los correos
 });
 test("las claves nunca salen: solo si están puestas", async () => {
   const e = env(), t = JSON.stringify((await go(e, "GET", "/conexiones")).body); assert.ok(!t.includes("secreto-inventado"));

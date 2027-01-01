@@ -235,3 +235,19 @@ git push                    # dispara el despliegue automático también
 - **El reparto:** ajuste `comision` en `studio_settings` (1500 es 15 %), vacío hasta que los dueños lo decidan. El artista lo acepta con `POST /api/tiendas/acepto` y queda fijo por canción en `store_deals`. Sin eso, un envío de verdad responde `sin_reparto`; en el ambiente de pruebas no hace falta.
 - Una canción que está en las tiendas no se borra (`en_tiendas`).
 - **Por confirmar:** el formato del reporte de Too Lost, y si entrega el ISRC o el UPC en cada fila: por ahí se une con la canción. El ISRC se conoce después de pedir «Ver en qué va».
+
+## Confirmar el correo y recuperar la contraseña (1 ene 2027, publicada con el sí del Owner, apagada hasta tener la clave)
+
+- **Apagado hasta que el Owner ponga `STUDIO_RESEND_API_KEY` y `STUDIO_MAIL_FROM`** (los dos como Secret, después de confirmar el dominio en Resend). Apagado, las cuentas funcionan igual que antes.
+- Todo `/api/auth` pasa por `src/puerta.js`: una lista cerrada de ocho entradas, los topes y después Better Auth. `src/correo.js` arma y manda los correos. `GET /api/correo` dice si ya está prendido.
+- **Las cuentas que ya existen no quedan por fuera:** la primera vez que se usa prendido se anota la hora en `studio_mail`; una cuenta anterior entra sin confirmar nada y su sesión abierta sigue. Confirmar es opcional para ellas.
+- **Un código de 6 números, no un enlace:** sirve 15 minutos, una sola vez, con 3 errores como máximo, y en la base solo queda su huella. El enlace abriría otra ventana y la sesión no pasa de una a otra (en el iPad, fuera de la aplicación).
+- Crear una cuenta y recuperar terminan igual: código + contraseña. Así, si alguien abrió antes una cuenta con un correo ajeno, la pierde cuando llega su dueño. Cambiar la contraseña cierra todas las sesiones y manda un aviso.
+- **No se dice si un correo existe:** misma respuesta, mismos topes y un solo error para código malo, vencido, gastado o sin cuenta.
+- **Topes, en la base (`auth_brake`, sin guardar correos ni conexiones a la vista):** entrar, 10 por correo y conexión y 60 por conexión cada 15 minutos; códigos, 15 y 60 cada 15 minutos; correos, 5 por hora y 10 al día por dirección, y 20 por hora por conexión; cuentas nuevas, 30 por hora por conexión. Los de entrar y crear cuenta valen también con los correos apagados.
+- En los correos no va el nombre ni nada escrito por la persona, para que nadie los use para mandar mensajes ajenos.
+- Si Resend falla, se dice («no están saliendo los correos») y no se insiste durante dos minutos. Las cuentas que ya están confirmadas siguen entrando.
+- **Precios leídos el 31 dic 2026:** Resend, gratis hasta 3.000 correos al mes y 100 al día; después US$20 por 50.000. Cloudflare, 3.000 incluidos en su plan pago y US$0,35 por cada mil. Postmark, 100 gratis y US$15 por 10.000. Brevo, 300 al día gratis y desde US$9. Amazon, US$0,10 por cada mil, con más trámite. Cambiar de servicio es cambiar una función (`post`).
+- **Probado:** `npm test` con Better Auth de verdad, y el Cloudflare local con su base: la cuenta creada apagado entra después de prenderlo. **Sin probar:** un correo real (faltan la cuenta, la clave y el dominio) y la base publicada.
+- **En «Conexiones»**, el menú de los dueños, sale «Correos de las cuentas» con sus dos claves y su prueba.
+- Orden al publicar: este servidor y el estudio; las claves, al final.

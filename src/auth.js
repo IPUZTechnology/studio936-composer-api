@@ -38,12 +38,15 @@
 //     reutilizar una instancia global es causa documentada de fallas
 //     intermitentes en producción.
 import { betterAuth } from "better-auth";
+import { emailOTP } from "better-auth/plugins";
 
 // REEMPLAZAR si tu app vive en otro dominio (ej. un dominio propio en vez
 // de github.io) — debe ser el origen EXACTO (protocolo + dominio, sin ruta).
 export const TRUSTED_ORIGINS = ["https://ipuztechnology.github.io"];
 
-export function createAuth(env, baseURL) {
+// mail: lo arma src/puerta.js cuando el estudio ya puede mandar correos. Sin él, las cuentas funcionan como siempre.
+// strict: una cuenta sin confirmar no entra (es así para todas, menos las que ya existían al prender los correos).
+export function createAuth(env, baseURL, mail) {
   return betterAuth({
     baseURL: baseURL || env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
@@ -51,12 +54,27 @@ export function createAuth(env, baseURL) {
     trustedOrigins: TRUSTED_ORIGINS,
     emailAndPassword: {
       enabled: true,
+      revokeSessionsOnPasswordReset: true,
+      ...(mail && {
+        requireEmailVerification: mail.strict,
+        onExistingUserSignUp: ({ user }) => mail.join(user, true),
+        onPasswordReset: async ({ user }) => mail.changed(user),
+      }),
     },
+    ...(mail && {
+      emailVerification: { sendOnSignUp: true, sendOnSignIn: true, sendVerificationEmail: ({ user }) => mail.join(user, false) },
+      plugins: [emailOTP({
+        otpLength: 6, expiresIn: mail.minutes * 60, allowedAttempts: 3, disableSignUp: true, storeOTP: { hash: mail.seal },
+        rateLimit: { window: 60, max: 20 }, // el tope de verdad lo lleva src/puerta.js, en la base
+        sendVerificationOTP: async (x) => mail.code(x),
+      })],
+    }),
     session: {
       storeSessionInDatabase: true,
       updateAge: 60 * 15,
     },
     advanced: {
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
       useSecureCookies: true,
       defaultCookieAttributes: {
         sameSite: "none",

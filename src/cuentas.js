@@ -6,8 +6,8 @@
 //
 // STUDIO_OWNERS (secreto): los correos de los dueños, separados por coma. Solo se cambia en Cloudflare: desde la pantalla
 // nadie se puede nombrar dueño ni cambiarle los permisos a uno.
-// OJO: el correo de un dueño tiene que estar registrado en el estudio ANTES de ponerlo ahí, porque el registro todavía no
-// verifica correos. Por lo mismo, un permiso que espera a alguien lo toma quien se registre con ese correo.
+// OJO: mientras los correos estén apagados (src/correo.js), el correo de un dueño tiene que estar registrado en el estudio ANTES de
+// ponerlo ahí, y un permiso que espera a alguien lo toma quien se registre con ese correo. Prendidos, una cuenta nueva no entra sin confirmarlo.
 //
 // Un plan pagado (src/planes.js) se suma a lo guardado aquí: mientras está vigente, abre la IA, la letra y separar canales con sus límites.
 //

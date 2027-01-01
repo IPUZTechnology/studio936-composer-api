@@ -5,7 +5,8 @@
 //   GET  /api/health      -> confirma que D1 y R2 responden de verdad
 //   GET  /api/songs       -> lista canciones publicadas (tabla de prueba)
 //   POST /api/songs       -> publica una canción de prueba (requiere sesión)
-//   *    /api/auth/*      -> maneja better-auth (registro, login, sesión)
+//   *    /api/auth/*      -> las cuentas: entrar, crear, confirmar el correo y recuperar la contraseña (src/puerta.js y src/auth.js)
+//   GET  /api/correo      -> si ya se pueden mandar correos (src/correo.js)
 //   GET  /api/me          -> confirma tu sesión activa
 //   GET y POST /api/ai    -> la IA del estudio (src/ai.js), con sesión y créditos
 //   POST /api/ai/letra    -> la letra de un audio con sus tiempos (src/oido.js), con sesión
@@ -37,6 +38,8 @@
 //   DELETE /api/tracks/:id         -> borra la pista (D1 + R2)
 
 import { createAuth, TRUSTED_ORIGINS } from "./auth.js";
+import { handleAuth } from "./puerta.js";
+import { mailReady } from "./correo.js";
 import { handleAI, monthStart, schema } from "./ai.js";
 import { handleAccounts, isOwner } from "./cuentas.js";
 import { handlePayNotice, handlePays } from "./planes.js";
@@ -201,8 +204,9 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/auth/")) {
-      const auth = createAuth(env, url.origin);
-      const response = await auth.handler(request);
+      let made;
+      try { made = await handleAuth(request, env, ctx); } catch (e) { console.error("Cuentas", e && e.name); made = new Response('{"code":"INTERNO"}', { status: 500, headers: { "Content-Type": "application/json" } }); }
+      const response = new Response(made.body, made);
       const origin = request.headers.get("Origin");
       if (origin) {
         response.headers.set("Access-Control-Allow-Origin", origin);
@@ -211,6 +215,8 @@ export default {
       }
       return response;
     }
+
+    if (url.pathname === "/api/correo") return json({ ready: mailReady(env) }, 200, request);
 
     if (url.pathname === "/api/me") {
       const session = await requireSession(request, env);
