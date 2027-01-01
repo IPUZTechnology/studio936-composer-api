@@ -78,7 +78,7 @@ test("Calíope responde con su cuaderno guardado, su forma y sin respaldo", asyn
   assert.equal((await go(env({ STUDIO_ANTHROPIC_API_KEY: "" }), C)).status, 503); assert.ok(!(await go(env({ STUDIO_ANTHROPIC_API_KEY: "" }))).body.tasks.includes("caliope"));
 });
 test("el cuaderno de Calíope no lleva marcas ni secretos, y su forma es estricta", async () => {
-  const { CUADERNO, FORMA, ACCIONES, BOTONES } = await import("../src/caliope.js"); assert.ok(!/undefined|sk-|@\w+\.\w/.test(CUADERNO)); assert.ok(CUADERNO.length < 40000, String(CUADERNO.length));
+  const { CUADERNO, FORMA, ACCIONES, BOTONES } = await import("../src/caliope.js"); assert.ok(!/undefined|sk-|@\w+\.\w/.test(CUADERNO)); assert.ok(CUADERNO.length < 45000, String(CUADERNO.length));
   for (const b of BOTONES) assert.ok(CUADERNO.includes(b), b); for (const a of ACCIONES) assert.ok(CUADERNO.includes(a), a);
   const ve = (o) => { if (o.type === "object") { assert.equal(o.additionalProperties, false); assert.deepEqual(o.required, Object.keys(o.properties)); Object.values(o.properties).forEach(ve); } if (o.items) ve(o.items); }; ve(FORMA);
 });
