@@ -25,6 +25,10 @@ ENVIRONMENT = "production"
 # Descubrir, abierto a todo el mundo: "si". Con "no", cada persona ve ahí solo sus canciones. Las páginas y los enlaces funcionan igual.
 STAGE_OPEN = "no"
 BETTER_AUTH_URL = "https://studio936-escenario-api.ripuz.workers.dev"
+# El flujo de Music AI que separa la canción (src/separar.js). Confirmarlo en su panel al abrir la cuenta.
+STUDIO_MUSICAI_WORKFLOW = "music-ai/stems-vocals-drums-bass-guitar-other"
+# Las tiendas, de verdad: "si". Con "no" todo va al ambiente de pruebas del distribuidor. Se cambia solo con el acuerdo firmado.
+STUDIO_TOOLOST_REAL = "no"
 
 # Nota sobre secretos: NUNCA van en este archivo. Se configuran con:
 #   wrangler secret put NOMBRE_DEL_SECRETO
@@ -34,6 +38,13 @@ BETTER_AUTH_URL = "https://studio936-escenario-api.ripuz.workers.dev"
 #
 # El de las cuentas (src/cuentas.js): STUDIO_OWNERS (correos de los dueños; tienen que estar registrados antes de ponerlos)
 #
+# El de los pagos (src/planes.js): STUDIO_PAY_SECRET (el secreto del aviso de pago de Autopilot; sin él la venta queda apagada)
+#
 # El del Escenario (src/escenario.js): STUDIO_STAGE_ADMINS (correos que ven los reportes y retiran canciones, separados por coma)
 #
 # El del motor profesional del Estudio (src/motor.js): STUDIO_ROEX_API_KEY (la clave de RoEx). Sin ella, el Estudio usa solo su propio máster.
+#
+# El de separar canales (src/separar.js): STUDIO_MUSICAI_API_KEY (la clave de Music AI). Sin ella se separa en el equipo de cada quien, solo dueños y equipo.
+#
+# Los de las tiendas (src/toolost.js): STUDIO_TOOLOST_CLIENT_ID y STUDIO_TOOLOST_CLIENT_SECRET (la aplicación que se crea en Too Lost).
+#   Al crearla, su dirección de regreso es BETTER_AUTH_URL + /api/tiendas/regreso

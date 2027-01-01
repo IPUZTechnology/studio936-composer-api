@@ -15,13 +15,13 @@
 // El gasto se aparta ANTES de llamar a la IA, en una sola instrucción de la base, para que varios pedidos
 // a la vez no pasen el tope. Al terminar se deja lo real. Un pedido que falla no le cuesta créditos a la
 // persona, pero su costo sí cuenta en el tope de dinero del estudio.
+// El tope y qué está prendido lo deciden los dueños en la Librería (src/ajustes.js).
 import Anthropic from "@anthropic-ai/sdk";
-import { accessOf } from "./cuentas.js";
+import { accessOf, licensed } from "./cuentas.js";
+import { settings } from "./ajustes.js";
 import { CUADERNO, FORMA } from "./caliope.js";
 
-const MILLION = 1e6;
 export const CREDIT_MICRO = 10000;        // 1 crédito cubre hasta 1 centavo de dólar
-export const MONTH_CAP_MICRO = 10 * MILLION;     // tope de todo el estudio: 10 dólares al mes
 const PER_MINUTE = 10;
 const STALE_MS = 5 * 60 * 1000;           // un pedido que nunca terminó deja de apartar créditos
 const MAX_PROMPT = 24000;
@@ -74,6 +74,8 @@ async function askOpenAI(env, m, prompt, { maxTokens }, fetcher) {
   return { used: { in: d.usage?.prompt_tokens || 0, out: d.usage?.completion_tokens || 0 }, whole: c?.finish_reason === "stop", text: c?.message?.content || "" };
 }
 
+/** Con qué interruptor de Conexiones se prende o apaga cada tarea. */
+const SWITCH = { bateria: "melodias", melodia: "melodias", caliope: "caliope" };
 /** Las IA que se pueden usar para esta tarea, en orden. */
 export function routeFor(env, task) {
   const has = { anthropic: env.STUDIO_ANTHROPIC_API_KEY, openai: env.STUDIO_OPENAI_API_KEY };
@@ -93,14 +95,14 @@ export async function schema(db) {
 const usedBy = async (db, userId, since) => (await db.prepare("SELECT COALESCE(SUM(credits), 0) AS n FROM ai_usage WHERE user_id = ? AND created_at >= ?").bind(userId, since).first()).n;
 
 /** Aparta el gasto. Devuelve null si cupo, o el motivo si no. */
-async function reserve(db, row, since, now, limit) {
+async function reserve(db, row, since, now, limit, cap) {
   await db.prepare("UPDATE ai_usage SET status = 'perdido', credits = 0 WHERE status = 'pidiendo' AND created_at < ?").bind(now - STALE_MS).run();
   const r = await db.prepare(`INSERT INTO ai_usage (id, user_id, task, status, credits, cost_micro, created_at)
     SELECT ?1, ?2, ?3, 'pidiendo', ?4, ?5, ?6
     WHERE (SELECT COALESCE(SUM(credits), 0) FROM ai_usage WHERE user_id = ?2 AND created_at >= ?7) + ?4 <= ?8
       AND (SELECT COALESCE(SUM(cost_micro), 0) FROM ai_usage WHERE created_at >= ?7) + ?5 <= ?9
       AND (SELECT COUNT(*) FROM ai_usage WHERE user_id = ?2 AND task NOT IN ('letra', 'voz') AND created_at > ?6 - 60000) < ?10`)
-    .bind(row.id, row.user, row.task, row.credits, row.cost, now, since, limit, MONTH_CAP_MICRO, PER_MINUTE).run();
+    .bind(row.id, row.user, row.task, row.credits, row.cost, now, since, limit, cap, PER_MINUTE).run();
   if (r.meta.changes) return null;
   const minute = await db.prepare("SELECT COUNT(*) AS n FROM ai_usage WHERE user_id = ? AND task NOT IN ('letra', 'voz') AND created_at > ?").bind(row.user, now - 60000).first();
   if (minute.n >= PER_MINUTE) return "despacio";
@@ -111,13 +113,15 @@ async function reserve(db, row, since, now, limit) {
 export async function handleAI(request, env, user, deps = {}) {
   const now = deps.now ? deps.now() : Date.now(), since = monthStart(now);
   if (!user) return { status: 401, body: { error: "sin_sesion" } };
-  const may = await accessOf(env, user);
+  const may = await accessOf(env, user, now);
   if (request.method === "GET") {
     if (!may.ia && !may.letra && !may.canales) return { status: 200, body: { ready: false, reason: "sin_plan" } };
-    await schema(env.DB);
-    // La letra (src/oido.js) y separar canales (lo hace el navegador) no necesitan clave.
-    const text = may.ia ? Object.keys(TASKS).filter((t) => routeFor(env, t).length) : [], tasks = [...text, ...(text.includes("caliope") && env.AI ? ["voz"] : []), ...(may.letra && env.AI ? ["letra"] : []), ...(may.canales ? ["canales"] : [])];
-    return { status: 200, body: { ready: tasks.length > 0, ...(may.ia && !text.length ? { reason: "sin_clave" } : {}), plan: may.group, ...(may.owner ? { owner: true } : {}), tasks, ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
+    await schema(env.DB); const on = (await settings(env.DB)).prendidas;
+    // La letra (src/oido.js) no necesita clave. Separar canales: con la clave lo hace el servidor (src/separar.js); sin ella, el navegador.
+    const keyed = may.ia ? Object.keys(TASKS).filter((t) => routeFor(env, t).length) : [], text = keyed.filter((t) => on[SWITCH[t]]), tasks = [...text, ...(text.includes("caliope") && env.AI ? ["voz"] : []), ...(may.letra && env.AI && on.letra ? ["letra"] : []), ...(may.canales && on.separar ? ["canales"] : [])];
+    // off: lo que esta cuenta podría usar y los dueños tienen apagado.
+    const off = [...keyed.filter((t) => !on[SWITCH[t]]), ...(may.letra && env.AI && !on.letra ? ["letra"] : []), ...(may.canales && !on.separar ? ["canales"] : [])];
+    return { status: 200, body: { ready: tasks.length > 0, ...(off.length ? { off } : {}), ...(may.ia && !text.length ? { reason: keyed.length ? "apagada" : "sin_clave" } : {}), plan: may.group, ...(may.plan ? { paid: { id: may.plan.id, until: may.plan.until } } : {}), ...(may.owner ? { owner: true } : {}), tasks, ...(may.canales && on.separar ? { separar: licensed(env) ? "nube" : "equipo" } : {}), ...(may.ia ? { credits: { used: await usedBy(env.DB, user.id, since), limit: may.credits } } : {}) } };
   }
   if (request.method !== "POST") return { status: 405, body: { error: "metodo" } };
   if (!may.ia) return { status: 403, body: { error: "sin_plan" } };
@@ -126,12 +130,13 @@ export async function handleAI(request, env, user, deps = {}) {
   const task = b && b.task, prompt = typeof b?.prompt === "string" ? b.prompt.trim() : "";
   if (typeof task !== "string" || !Object.hasOwn(TASKS, task) || !prompt) return { status: 400, body: { error: "pedido" } };
   if (prompt.length > MAX_PROMPT) return { status: 413, body: { error: "muy_largo" } };
+  const S = await settings(env.DB); if (!S.prendidas[SWITCH[task]]) return { status: 503, body: { error: "apagada" } };
   const route = routeFor(env, task); if (!route.length) return { status: 503, body: { error: "sin_clave" } };
 
   await schema(env.DB);
   const T = TASKS[task], bytes = new TextEncoder().encode((T.system || "") + prompt).length, worst = route.map((m) => worstCost(m, bytes, T.maxTokens));
   const id = crypto.randomUUID(), row = { id, user: user.id, task, cost: worst.reduce((a, c) => a + c, 0), credits: Math.ceil(Math.max(...worst) / CREDIT_MICRO) };
-  const no = await reserve(env.DB, row, since, now, may.credits); if (no) return { status: 429, body: { error: no } };
+  const no = await reserve(env.DB, row, since, now, may.credits, S.tope); if (no) return { status: 429, body: { error: no } };
 
   let cost = 0, won = null, data, tokens = { in: 0, out: 0 };
   for (let i = 0; i < route.length && !won; i++) {

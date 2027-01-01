@@ -6,7 +6,7 @@ import { LIMITS } from "../src/cuentas.js";
 const MONTH_SECONDS = LIMITS.minutes * 60;
 import { handleAI } from "../src/ai.js";
 
-function d1() { const db = new DatabaseSync(":memory:"); return { raw: db, prepare(sql) { const st = db.prepare(sql); let a = []; return { bind(...v) { a = v; return this; }, async run() { return { meta: { changes: Number(st.run(...a).changes) } }; }, async first() { return st.get(...a) || null; } }; } }; }
+function d1() { const db = new DatabaseSync(":memory:"); return { raw: db, prepare(sql) { const st = db.prepare(sql); let a = []; return { bind(...v) { a = v; return this; }, async run() { return { meta: { changes: Number(st.run(...a).changes) } }; }, async first() { return st.get(...a) || null; }, async all() { return { results: st.all(...a) }; } }; } }; }
 function wav(sec, rate = 16000, ch = 1) { const n = Math.round(sec * rate) * 2, b = Buffer.alloc(44 + n); b.write("RIFF", 0); b.writeUInt32LE(36 + n, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(ch, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n, 40); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }
 const NOW = Date.UTC(2026, 11, 29, 12), user = { id: "u1", email: "dueno@ejemplo.com" };
 const good = { transcription_info: { language: "es" }, segments: [{ words: [{ word: " Hola", start: .5, end: .9 }, { word: " luna", start: 1, end: 1.6 }] }] };

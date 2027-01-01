@@ -29,7 +29,7 @@ const parse = (t, d) => { try { return JSON.parse(t) ?? d; } catch (_) { return 
 const pick = (v, all) => (all.includes(v) ? v : ""), flag = (v) => (v === true || v === false ? v : null);
 
 const ready = new WeakSet();
-async function schema(db) {
+export async function schema(db) {
   await stageSchema(db); if (ready.has(db)) return;
   for (const q of [
     "CREATE TABLE IF NOT EXISTS releases (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)",
@@ -123,6 +123,8 @@ async function route(request, env, user, now) {
 // ── El equipo ──
 const STAGE = "SELECT s.*, p.name AS person, p.id AS person_id, p.about FROM stage_songs s LEFT JOIN stage_people p ON p.user_id = s.user_id", LIVE = "s.who = 'todos' AND s.hidden = 0 AND (s.audio_key IS NOT NULL OR s.see = 'video')";
 const TEAM = "SELECT r.id, r.user_id, r.n AS now, v.*, p.name AS person, p.id AS person_id, p.about FROM releases r JOIN release_versions v ON v.release_id = r.id LEFT JOIN stage_people p ON p.user_id = r.user_id";
+/** Cuántas canciones esperan respuesta del equipo. */
+export async function pending(db) { await schema(db); return (await db.prepare(`SELECT (SELECT COUNT(*) FROM release_versions WHERE state = 'revision') + (SELECT COUNT(*) FROM stage_songs s WHERE ${LIVE} AND s.rev = 0) AS n`).first()).n; }
 async function queue(request, env, user, now, kind, id, see) {
   const db = env.DB, way = request.method; if (!kind) {
     if (way !== "GET") return no(405, "metodo"); const past = see === "respondidas";
@@ -130,7 +132,7 @@ async function queue(request, env, user, now, kind, id, see) {
     const known = new Set((await db.prepare("SELECT DISTINCT r.user_id AS u FROM releases r JOIN release_versions v ON v.release_id = r.id WHERE v.state IN ('aprobada', 'recomendada') UNION SELECT DISTINCT user_id FROM stage_songs WHERE rev IN (1, 2)").all()).results.map((x) => x.u));
     const items = [...a.map((v) => { const d = parse(v.data, {}); return { kind: "lanzamiento", id: v.id, n: v.n, title: d.title, by: v.person || "", at: past ? v.reviewed_at : v.sent_at, state: v.state, art: d.art, cover: v.cover_key ? v.updated_at : 0, kids: !!d.says?.kids, again: v.n > 1, fresh: !known.has(v.user_id), old: v.n !== v.now }; }),
       ...b.map((s) => ({ kind: "escenario", id: s.id, n: s.updated_at, title: s.title, by: s.person || "", at: past ? s.rev_at : s.updated_at, state: ["revision", ...ANSWERS][s.rev], art: parse(s.art, null), cover: s.cover_key ? s.updated_at : 0, again: !past && !!s.rev_at, fresh: !known.has(s.user_id) }))].filter((x) => !x.old).sort((x, y) => (past ? y.at - x.at : x.at - y.at));
-    const c = await db.prepare(`SELECT (SELECT COUNT(*) FROM release_versions WHERE state = 'revision') + (SELECT COUNT(*) FROM stage_songs s WHERE ${LIVE} AND s.rev = 0) AS n`).first(); return ok({ items, waiting: c.n });
+    return ok({ items, waiting: await pending(db) });
   }
   if (!ID.test(id || "") || !["lanzamiento", "escenario"].includes(kind)) return no(404, "no_esta"); const stage = kind === "escenario", v = await db.prepare((stage ? STAGE + " WHERE s.id = ? AND s.who = 'todos'" : TEAM + " WHERE r.id = ? AND v.n = r.n AND v.state <> 'borrador'")).bind(id).first(); if (!v) return no(404, "no_esta");
   if (way === "GET") {

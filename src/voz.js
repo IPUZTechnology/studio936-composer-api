@@ -6,7 +6,8 @@
 // Cuesta por letra, así que gasta créditos y cuenta en el tope de dinero del estudio, igual que una respuesta.
 // Ni el texto ni el audio se guardan o se escriben en los registros.
 import { accessOf } from "./cuentas.js";
-import { CREDIT_MICRO, monthStart, schema, MONTH_CAP_MICRO } from "./ai.js";
+import { CREDIT_MICRO, monthStart, schema } from "./ai.js";
+import { settings } from "./ajustes.js";
 
 const MICRO_PER_CHAR = 30;                // 0,03 dólares por cada mil letras
 const MAX_CHARS = 700, PER_MINUTE = 20;
@@ -17,8 +18,9 @@ export async function handleVoice(request, env, user, deps = {}) {
   const now = deps.now ? deps.now() : Date.now(), since = monthStart(now);
   if (!user) return { status: 401, body: { error: "sin_sesion" } };
   if (request.method !== "POST") return { status: 405, body: { error: "metodo" } };
-  const may = await accessOf(env, user);
+  const may = await accessOf(env, user, now);
   if (!may.ia) return { status: 403, body: { error: "sin_plan" } };
+  const S = await settings(env.DB); if (!S.prendidas.caliope) return { status: 503, body: { error: "apagada" } };
   if (!env.AI) return { status: 503, body: { error: "sin_clave" } };
   let b; try { b = await request.json(); } catch (_) { return { status: 400, body: { error: "pedido" } }; }
   const texto = typeof b?.texto === "string" ? b.texto.replace(/\s+/g, " ").trim() : "", voz = b?.voz ?? "clara", lang = b?.lang ?? "es";
@@ -33,7 +35,7 @@ export async function handleVoice(request, env, user, deps = {}) {
     WHERE (SELECT COALESCE(SUM(credits), 0) FROM ai_usage WHERE user_id = ?2 AND created_at >= ?8) + ?5 <= ?9
       AND (SELECT COALESCE(SUM(cost_micro), 0) FROM ai_usage WHERE created_at >= ?8) + ?6 <= ?10
       AND (SELECT COUNT(*) FROM ai_usage WHERE user_id = ?2 AND task = 'voz' AND created_at > ?7 - 60000) < ?11`)
-    .bind(id, user.id, model, texto.length, credits, cost, now, since, may.credits, MONTH_CAP_MICRO, PER_MINUTE).run();
+    .bind(id, user.id, model, texto.length, credits, cost, now, since, may.credits, S.tope, PER_MINUTE).run();
   if (!r.meta.changes) {
     const n = (sql, ...v) => env.DB.prepare(sql).bind(...v).first().then((x) => x.n);
     if (await n("SELECT COUNT(*) AS n FROM ai_usage WHERE user_id = ? AND task = 'voz' AND created_at > ?", user.id, now - 60000) >= PER_MINUTE) return { status: 429, body: { error: "despacio" } };

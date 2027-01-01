@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { handleVoice, VOCES } from "../src/voz.js";
 import { handleAI } from "../src/ai.js";
+import { turn } from "../src/ajustes.js";
 import { ACCIONES, BOTONES, BOTONES_CABINA, CUADERNO, DE_CABINA, FORMA } from "../src/caliope.js";
 
-function d1() { const db = new DatabaseSync(":memory:"); return { raw: db, prepare(sql) { const st = db.prepare(sql); let a = []; return { bind(...v) { a = v; return this; }, async run() { return { meta: { changes: Number(st.run(...a).changes) } }; }, async first() { return st.get(...a) || null; } }; } }; }
+function d1() { const db = new DatabaseSync(":memory:"); return { raw: db, prepare(sql) { const st = db.prepare(sql); let a = []; return { bind(...v) { a = v; return this; }, async run() { return { meta: { changes: Number(st.run(...a).changes) } }; }, async first() { return st.get(...a) || null; }, async all() { return { results: st.all(...a) }; } }; } }; }
 const NOW = Date.UTC(2027, 0, 1, 12), user = { id: "u1", email: "dueno@ejemplo.com" }, mp3 = new Uint8Array(2000).fill(7);
 const env = (run = async () => new Response(mp3).body, x = {}) => { const calls = []; return { DB: d1(), STUDIO_AI_ACCOUNTS: "dueno@ejemplo.com", AI: { run: async (m, o) => { calls.push({ m, o }); return run(m, o); } }, calls, ...x }; };
 const go = (e, b = { texto: "Súbele a la voz." }, u = user, now = NOW) => handleVoice(new Request("https://x/api/ai/voz", { method: "POST", body: typeof b === "string" ? b : JSON.stringify(b) }), e, u, { now: () => now });
@@ -36,3 +37,4 @@ test("el cuaderno explica cada acción y cada botón de la cabina, y la forma lo
   for (const x of [...DE_CABINA, ...BOTONES_CABINA]) assert.match(CUADERNO, new RegExp("\\b" + x + "\\b"), x);
   assert.deepEqual(FORMA.properties.cambios.items.properties.accion.enum.length, new Set([...ACCIONES, ...DE_CABINA]).size); assert.equal(FORMA.properties.senala.items.properties.boton.enum.length, new Set([...BOTONES, ...BOTONES_CABINA]).size);
 });
+test("si los dueños apagan a Calíope, tampoco habla", async () => { const e = env(undefined, { STUDIO_ANTHROPIC_API_KEY: "x" }); await turn(e.DB, "caliope", false, "x", NOW); assert.equal((await go(e)).body.error, "apagada"); assert.ok(!(await handleAI(new Request("https://x/api/ai"), e, user)).body.tasks.includes("voz")); assert.equal(e.calls.length, 0); });
