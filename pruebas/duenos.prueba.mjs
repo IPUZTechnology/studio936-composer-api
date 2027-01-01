@@ -34,12 +34,12 @@ test("el gasto de cada servicio suma sus tareas", async () => {
   const e = env(); await use(e, ana, "melodia", 300, NOW); await use(e, ana, "bateria", 200, NOW); await use(e, ana, "letra", 7, NOW); assert.equal((await link(e, "melodias")).micro, 500); assert.equal((await link(e, "letra")).micro, 7);
 });
 test("apagar vale de una vez y para todos, también para el dueño", async () => {
-  const e = env(); assert.deepEqual((await ia(e, ana)).body.tasks, ["bateria", "melodia", "caliope", "letra", "canales"]);
+  const e = env(); assert.deepEqual((await ia(e, ana)).body.tasks, ["bateria", "melodia", "caliope", "voz", "letra", "canales"]);
   for (const id of ["caliope", "letra"]) assert.equal((await go(e, "PUT", "/conexiones", { id, on: false })).status, 200);
   for (const u of [ana, jefe]) { assert.deepEqual((await ia(e, u)).body.tasks, ["bateria", "melodia", "canales"]); assert.deepEqual(await ia(e, u, { task: "caliope", prompt: "a" }), { status: 503, body: { error: "apagada" } }); }
   assert.deepEqual(await handleLyrics(new Request("https://x/api/ai/letra", { method: "POST", body: "x" }), e, ana), { status: 503, body: { error: "apagada" } });
   await go(e, "PUT", "/conexiones", { id: "melodias", on: false }); await go(e, "PUT", "/conexiones", { id: "separar", on: false }); const s = (await ia(e, ana)).body; assert.deepEqual([s.ready, s.reason, s.tasks], [false, "apagada", []]); assert.deepEqual(s.off, ["bateria", "melodia", "caliope", "letra", "canales"]);
-  await go(e, "PUT", "/conexiones", { id: "caliope", on: true }); assert.deepEqual((await ia(e, ana)).body.tasks, ["caliope"]); assert.equal((await link(e, "letra")).on, false);
+  await go(e, "PUT", "/conexiones", { id: "caliope", on: true }); assert.deepEqual((await ia(e, ana)).body.tasks, ["caliope", "voz"]); assert.equal((await link(e, "letra")).on, false);
   for (const b of [{ id: "cobros", on: true }, { id: "__proto__", on: true }, { id: "letra", on: 1 }, { on: true }]) assert.equal((await go(e, "PUT", "/conexiones", b)).status, 400);
 });
 test("el máster apagado no recibe mezclas nuevas", async () => {

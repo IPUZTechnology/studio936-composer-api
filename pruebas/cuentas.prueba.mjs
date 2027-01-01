@@ -27,7 +27,7 @@ test("la lista dice lo mismo que el permiso de verdad", async () => {
   assert.equal(accounts[1].seen, Date.UTC(2026, 11, 30, 10)); assert.equal(accounts[3].id, null); assert.equal(accounts[2].changedBy, "Dueño");
 });
 test("lo guardado manda sobre la lista de Cloudflare", async () => {
-  const e = env(), c = { id: "u2", email: "camila@ejemplo.com" }; assert.deepEqual((await state(e, c)).tasks, ["bateria", "melodia", "caliope", "letra", "canales"]); assert.ok(!("owner" in await state(e, c))); assert.equal((await state(e, owner)).owner, true);
+  const e = env(), c = { id: "u2", email: "camila@ejemplo.com" }; assert.deepEqual((await state(e, c)).tasks, ["bateria", "melodia", "caliope", "voz", "letra", "canales"]); assert.ok(!("owner" in await state(e, c))); assert.equal((await state(e, owner)).owner, true);
   await go(e, "PUT", "", P({ email: "camila@ejemplo.com", grupo: "equipo", ia: false, letra: false })); assert.deepEqual(await state(e, c), { ready: false, reason: "sin_plan" });
   await go(e, "PUT", "", P({ email: "camila@ejemplo.com", grupo: "equipo", ia: false, letra: false, canales: true })); const s = await state(e, c); assert.deepEqual(s.tasks, ["canales"]); assert.ok(!s.credits && !s.reason);
   assert.equal((await handleAI(new Request("https://x/api/ai", { method: "POST", body: JSON.stringify({ task: "melodia", prompt: "a" }) }), e, c, { now: () => NOW })).status, 403);
