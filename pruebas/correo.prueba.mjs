@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { baseCuentas } from "./ayuda-escenario.mjs";
 import { handleAuth } from "../src/puerta.js";
-import { letter } from "../src/correo.js";
+import { letter, probeMail } from "../src/correo.js";
 import worker from "../src/index.js";
 
 const ORIGIN = "https://ipuztechnology.github.io", KEYS = { STUDIO_RESEND_API_KEY: "inventada", STUDIO_MAIL_FROM: "Studio 9:36 <cuentas@ejemplo.com>" };
@@ -86,4 +86,8 @@ test("el correo: sin nada escrito por la persona, y el servidor dice si está li
   for (const k of ["alta", "ya", "clave", "confirmar"]) { const l = letter(k, "482913"); assert.match(l.text, /482913/); assert.match(l.html, /15 minutos/); } assert.ok(!/undefined/.test(JSON.stringify(letter("cambio"))));
   const ask = async (env) => (await worker.fetch(new Request("https://x/api/correo", { headers: { Origin: ORIGIN } }), env, {})).json(); assert.deepEqual(await ask({}), { ready: false }); assert.deepEqual(await ask(KEYS), { ready: true });
   const r = await worker.fetch(new Request("https://x/api/auth/sign-in/email", { method: "POST", headers: { Origin: ORIGIN, "cf-connecting-ip": "1.1.1.1" }, body: '{"email":"ana@ejemplo.com","password":"mala-mala-9"}' }), h.env, { waitUntil() {} }); assert.equal(r.status, 401); assert.equal(r.headers.get("Access-Control-Allow-Origin"), ORIGIN);
+});
+test("probar la conexión no manda nada y acepta la clave que solo envía", async () => {
+  const say = (status, name) => probeMail(KEYS, async (u, i) => { assert.ok(!i.method && /domains$/.test(u)); return new Response(JSON.stringify({ name }), { status }); });
+  await say(200); await say(401, "restricted_api_key"); await assert.rejects(say(403, "validation_error"), { status: 403 }); await assert.rejects(say(500), { status: 500 });
 });

@@ -68,3 +68,8 @@ export async function post(env, to, kind, code, { fetch: get = fetch, now = Date
   if (status !== 422 && name !== "rate_limit_exceeded") await env.DB.prepare("UPDATE studio_mail SET failed = ? WHERE id = 1").bind(now).run();
   throw new Error("correo");
 }
+/** ¿Sirve la clave? No manda nada. Una clave que solo envía no puede leer los dominios, pero Resend contesta que la conoce. */
+export async function probeMail(env, get) {
+  const r = await get("https://api.resend.com/domains", { headers: { Authorization: "Bearer " + env.STUDIO_RESEND_API_KEY, "User-Agent": "studio936/1.0" }, signal: AbortSignal.timeout(TIME) }); if (r.ok) return;
+  if ((await r.json().catch(() => null))?.name !== "restricted_api_key") throw Object.assign(new Error("no"), { status: r.status });
+}
