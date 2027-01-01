@@ -12,12 +12,18 @@ const TABLE = "CREATE TABLE IF NOT EXISTS studio_settings (name TEXT PRIMARY KEY
 const table = async (db) => { if (!ready.has(db)) { await db.prepare(TABLE).run(); ready.add(db); } };
 const parse = (t) => { try { return JSON.parse(t); } catch (_) { return null; } };
 
-/** Todos los ajustes: { prendidas, tope, planes }. Se lee en cada pedido, para que apagar algo valga de inmediato. */
+/** Todos los ajustes: { prendidas, tope, planes, comision }. comision es null hasta que los dueños la decidan. Se lee en cada pedido, para que apagar algo valga de inmediato. */
 export async function settings(db) {
   await table(db); const { results } = await db.prepare("SELECT name, value FROM studio_settings").all(), v = Object.fromEntries(results.map((r) => [r.name, parse(r.value)]));
-  return { prendidas: { ...DEFAULTS.prendidas, ...v.prendidas }, tope: Number.isInteger(v.tope) ? v.tope : DEFAULTS.tope, planes: Object.fromEntries(Object.entries(DEFAULTS.planes).map(([k, d]) => [k, { ...d, ...v.planes?.[k] }])) };
+  return { prendidas: { ...DEFAULTS.prendidas, ...v.prendidas }, tope: Number.isInteger(v.tope) ? v.tope : DEFAULTS.tope, comision: Number.isInteger(v.comision) ? v.comision : null, planes: Object.fromEntries(Object.entries(DEFAULTS.planes).map(([k, d]) => [k, { ...d, ...v.planes?.[k] }])) };
 }
-/** Guarda uno. name: prendidas, tope o planes. */
+/** Lo que los dueños han puesto en «Negocio»: solo lo que han tocado. */
+export async function business(db) { await table(db); return parse((await db.prepare("SELECT value FROM studio_settings WHERE name = 'negocio'").first())?.value || "{}") || {}; }
+/** Cambia solo lo que viene; null lo borra. En una instrucción, para no pisar lo que otro dueño cambie al tiempo. */
+export async function patchBusiness(db, patch, who, now) {
+  await table(db); await db.prepare("INSERT INTO studio_settings (name, value, changed_by, changed_at) VALUES ('negocio', json_patch('{}', ?1), ?2, ?3) ON CONFLICT(name) DO UPDATE SET value = json_patch(value, ?1), changed_by = ?2, changed_at = ?3").bind(JSON.stringify(patch), String(who || "Dueño").slice(0, 80), now).run();
+}
+/** Guarda uno. name: prendidas, tope, planes o comision (la parte del estudio, en centésimas de punto: 1500 es 15 %). */
 export async function save(db, name, value, who, now) {
   await table(db); await db.prepare("INSERT INTO studio_settings (name, value, changed_by, changed_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(name) DO UPDATE SET value = ?2, changed_by = ?3, changed_at = ?4").bind(name, JSON.stringify(value), String(who || "Dueño").slice(0, 80), now).run();
 }

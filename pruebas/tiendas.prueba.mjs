@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { base, almacen } from "./ayuda-escenario.mjs";
 import { handleStores } from "../src/tiendas.js";
-import { schema } from "../src/revision.js";
+import { schema, handleReview } from "../src/revision.js";
+import { save } from "../src/ajustes.js";
 import { flacSize, toFlac, wavShape } from "../src/flac.js";
 const ana = { id: "u1", name: "Ana", email: "ana@ejemplo.com" }, jefe = { id: "u3", name: "Jefe", email: "jefe@ejemplo.com" }, R = "lanzamiento-00001", DAY = 864e5; let clock = Date.UTC(2027, 0, 10, 12);
 const wav = (n = 9001, bits = 24) => { const W = bits / 4, b = Buffer.alloc(56 + n * W); b.write("RIFF", 0); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22); b.writeUInt32LE(44100, 24); b.writeUInt16LE(bits, 34); b.write("LIST", 36); b.writeUInt32LE(4, 40); b.write("data", 48); b.writeUInt32LE(n * W, 52); for (let i = 56; i < b.length; i++) b[i] = (i * 31 + (i >> 7)) & 255; return new Uint8Array(b); };
@@ -49,6 +50,9 @@ test("si se corta, al repetir sigue donde iba y no entrega dos veces", async () 
   x.fail = { "POST /releases/77/submit": { status: 500, before: () => (x.status = "in_review") } }; assert.equal((await go(e, x, "POST", "/enviar", jefe, ask({ genero: "Folclor" }))).body.error, "tienda"); x.fail = {}; assert.equal((await go(e, x, "POST", "/enviar", jefe, ask())).status, 200); const n = (k) => x.log.filter((l) => l === k).length; assert.deepEqual([n("POST /releases"), n("PUT https://nube/sube"), n("POST /releases/77/submit")], [1, 1, 1]);
 });
 test("el permiso se renueva solo, una vez, y otra versión no se duplica en las tiendas", async () => {
-  const e = await env({ STUDIO_TOOLOST_REAL: "si" }), x = lost(); await link(e, x); clock += DAY / 12; assert.equal((await go(e, x, "POST", "/enviar", jefe, ask())).status, 200); assert.equal(x.real, true); assert.equal(x.token.refresh_token, "renueva1"); assert.equal(x.n, 2); assert.equal((await go(e, x, "GET", "/mias", ana)).body.sends[0].title, "Faro de sal");
+  const e = await env({ STUDIO_TOOLOST_REAL: "si" }), x = lost(); await link(e, x); clock += DAY / 12;
+  assert.equal((await go(e, x, "POST", "/enviar", jefe, ask())).body.error, "sin_reparto"); const yes = async (corte, u = ana) => (await go(e, x, "POST", "/acepto", u, { id: R, corte })).body.error; assert.equal(await yes(1500), "reparto_cambio", "sin porcentaje decidido nadie acepta"); await save(e.DB, "comision", 1500, "Jefe", clock); assert.equal(await yes(1000), "reparto_cambio"); assert.equal(await yes(1500, jefe), "no_esta"); assert.equal(await yes(1500), undefined);
+  await save(e.DB, "comision", 3000, "Jefe", clock); await yes(3000); assert.deepEqual((await go(e, x, "GET", "/mias", ana)).body.deals, { [R]: 1500 }, "lo aceptado no cambia"); assert.equal((await go(e, x, "POST", "/enviar", jefe, ask())).status, 200);
+  assert.equal((await handleReview(new Request("https://x/api/revision/" + R, { method: "DELETE" }), e, ana)).body.error, "en_tiendas"); assert.equal(x.real, true); assert.equal(x.token.refresh_token, "renueva1"); assert.equal(x.n, 2); assert.equal((await go(e, x, "GET", "/mias", ana)).body.sends[0].title, "Faro de sal");
   e.DB.raw.prepare("UPDATE release_versions SET n = 2").run(); e.DB.raw.prepare("UPDATE releases SET n = 2").run(); assert.equal((await go(e, x, "POST", "/enviar", jefe, ask({ n: 2 }))).body.error, "otra_version"); e.STUDIO_TOOLOST_CLIENT_SECRET = "otro"; assert.equal((await go(e, x, "GET", "/opciones?servicio=toolost", jefe)).body.error, "autorizar");
 });
