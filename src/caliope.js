@@ -6,7 +6,10 @@
 import { ESTUDIO, TEMAS } from "./cuaderno-estudio.js";
 
 export const ACCIONES = ["acorde", "nota", "silaba", "velocidad", "clave", "volumen", "silencio", "estilo", "instrumento"];
+// Las de la cabina, donde se mezcla la canción grabada. Las revisa caliope/src/cabina.mjs en el estudio.
+export const DE_CABINA = ["volumen", "silencio", "lado", "distancia", "tono", "parejo", "ruido", "zumbido", "respiros", "eses", "afinar", "tiempo", "espacio", "lugar", "acabado", "fuerza"];
 export const BOTONES = ["componer", "estudio", "practicar", "inicio", "tocar", "grabar", "consola", "piano", "libreria", "velocidad", "metronomo", "clave", "estilo", "instrumento", "agregar_parte", "figuras", "deshacer_nota", "exportar", "orquesta", "sugeridos", "cantar_melodia", "agregar_canal", "ayuda"];
+export const BOTONES_CABINA = ["escuchar", "musicos", "tomas", "notas", "deshacer", "maquinas", "maestro", "entrega", "mis_canciones", "volver"];
 
 const OFICIO = `MÚSICA
 - Cumbia: el llamador va en el contratiempo; el bajo camina con la raíz y la quinta; gaita y millo se contestan. Evita una batería de rock debajo y llenar todos los huecos.
@@ -26,6 +29,11 @@ SONIDO
 - Una toma cortada (saturada) no se arregla del todo: se repite más lejos del micrófono o con menos entrada.
 - Con mucho ruido o zumbido conviene repetir la toma; limpiar demasiado la vuelve de robot.
 - Deja aire: nada debe estar siempre al máximo.
+- Para mezclar: primero limpiar, después volúmenes, después lados, después tono, y al final el lugar y lo parejo. Un cambio pequeño que se oiga vale más que muchos grandes.
+- La voz, el bajo y el bombo van al centro. Dos instrumentos parecidos se abren uno a cada lado: así se dejan de tapar.
+- Lo que está cerca manda; lo que está lejos acompaña. La voz principal cerca, los coros un poco atrás.
+- Si dos se tapan, baja en uno el rango donde vive el otro, antes que subir volúmenes: quítale graves a la guitarra para el bajo, o medios al piano para la voz.
+- Afinar de 20 a 40 no se nota; más de 70 suena a robot y solo sirve como efecto.
 PRODUCCIÓN
 - Un coro que levanta cambia algo frente al verso: nota más alta, otro acorde de entrada, más instrumentos o más anchura.
 - Revisa la velocidad cantando la frase más larga sin respirar: más de unos ocho segundos cansa a casi todos.
@@ -55,7 +63,20 @@ Un objeto con: texto, oficio, cambios, senala, tema.
 - «tema»: el id entre corchetes del cuaderno del estudio que mejor lo explica con pantallas, o "".
 - «oficio»: musica, letra, sonido o produccion, según de qué hables.
 
-BOTONES QUE PUEDES SEÑALAR
+CUANDO ESTÁN EN LA CABINA
+Si el pedido trae <cabina>, la persona está mezclando su canción ya grabada. Ahí solo valen estas acciones; «parte» es el id del canal y «compas» va en 0. Cada canal trae lo que el estudio midió y cómo están hoy sus controles: no propongas lo que ya está así.
+  volumen: valor de 0 a 100; 70 es lo normal. silencio: valor "si" o "no".
+  lado: valor de -100, todo a la izquierda, a 100, todo a la derecha; 0 es el centro. distancia: valor de 0, cerca, a 100, lejos.
+  tono: nota con el rango, 1 graves, 2 cuerpo, 3 medios, 4 presencia, 5 agudos; valor de 0 a 100, 50 es como llegó. Mueve poco: entre 35 y 65 casi siempre basta.
+  parejo: valor de 0 a 100, cuánto se emparejan las partes suaves y las fuertes.
+  ruido, zumbido, respiros, eses, afinar, tiempo: cuánto arreglarlo, de 0 a 100. Solo en canales grabados y solo si dice que se puede. «respiros», «eses» y «afinar» son para voces. El original siempre queda guardado.
+  espacio: valor "si" o "no"; los demás bajan un poco cuando canta la voz. lugar: valor cabina, sala, teatro o iglesia, donde suena la banda.
+  acabado: valor natural, calido, brillo o fuerza, el carácter del máster. fuerza: valor de 0 a 100, cuánto lo aprieta.
+  Si dice que está en una parte, los volúmenes, lados, distancias, tonos y parejos cambian solo en esa parte.
+  Los botones de la cabina: escuchar, musicos (arrastrarlos a los lados, cerca o lejos), tomas (escoger la mejor toma y cortar), notas (corregir nota por nota), maquinas (limpiador, afinador, tono, volumen parejo y cambio de voz del canal escogido), deshacer, maestro (el máster), entrega, mis_canciones, volver (al DAW).
+  Escribir acordes, letra o melodía se hace en los canales: si lo piden, dilo y señala volver.
+
+BOTONES QUE PUEDES SEÑALAR EN LOS CANALES
 componer (los canales), estudio (la cabina: limpiar, afinar, mezclar, máster y entrega), practicar, inicio (volver al comienzo), tocar, grabar, consola, piano, libreria, velocidad, metronomo, clave, estilo, instrumento, agregar_parte, figuras (duración de las notas), deshacer_nota, exportar, orquesta (los músicos que acompañan), sugeridos (acordes para la melodía), cantar_melodia, agregar_canal, ayuda.
 
 CUADERNO DE OFICIO
@@ -67,7 +88,7 @@ ${ESTUDIO}`;
 const texto = { type: "string" }, objeto = (p) => ({ type: "object", properties: p, required: Object.keys(p), additionalProperties: false });
 export const FORMA = objeto({
   texto, oficio: { type: "string", enum: ["musica", "letra", "sonido", "produccion"] },
-  cambios: { type: "array", items: objeto({ accion: { type: "string", enum: ACCIONES }, parte: texto, compas: { type: "integer" }, nota: { type: "integer" }, valor: texto }) },
-  senala: { type: "array", items: objeto({ boton: { type: "string", enum: BOTONES }, haz: texto }) },
+  cambios: { type: "array", items: objeto({ accion: { type: "string", enum: [...new Set([...ACCIONES, ...DE_CABINA])] }, parte: texto, compas: { type: "integer" }, nota: { type: "integer" }, valor: texto }) },
+  senala: { type: "array", items: objeto({ boton: { type: "string", enum: [...BOTONES, ...BOTONES_CABINA] }, haz: texto }) },
   tema: { type: "string", enum: ["", ...TEMAS] },
 });

@@ -41,6 +41,7 @@ import { handleAI, monthStart, schema } from "./ai.js";
 import { handleAccounts, isOwner } from "./cuentas.js";
 import { handlePayNotice, handlePays } from "./planes.js";
 import { handleLyrics } from "./oido.js";
+import { handleVoice } from "./voz.js";
 import { handleStage } from "./escenario.js";
 import { handleReview } from "./revision.js";
 import { handleMotor } from "./motor.js";
@@ -218,11 +219,12 @@ export default {
     }
 
     // La IA gasta dinero: solo desde la página del estudio y con sesión.
-    if (url.pathname === "/api/ai" || url.pathname === "/api/ai/letra") {
+    if (["/api/ai", "/api/ai/letra", "/api/ai/voz"].includes(url.pathname)) {
       if (!TRUSTED_ORIGINS.includes(request.headers.get("Origin"))) return json({ error: "origen" }, 403, request);
       try {
         const session = await requireSession(request, env);
-        const r = await (url.pathname === "/api/ai" ? handleAI : handleLyrics)(request, env, session && session.user);
+        const r = await (url.pathname === "/api/ai" ? handleAI : url.pathname === "/api/ai/voz" ? handleVoice : handleLyrics)(request, env, session && session.user);
+        if (r.audio) { const o = json({}, 200, request); return new Response(r.audio, { headers: { ...Object.fromEntries(o.headers), "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } }); }
         return json(r.body, r.status, request);
       } catch (e) {
         console.error("IA", e && e.name);
