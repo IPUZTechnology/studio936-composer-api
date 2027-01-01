@@ -7,7 +7,8 @@
 //   GET  /api/tiendas/opciones?servicio=  -> los géneros y los idiomas que acepta
 //   POST /api/tiendas/enviar              { servicio, id, n, fecha, genero, idioma, acepto: true } -> manda esa versión. Si se cortó, al repetirlo sigue donde iba
 //   GET  /api/tiendas/envio/:id           -> pregunta en qué va
-//   Del artista:  GET /api/tiendas/mias   -> sus canciones en las tiendas, con sus códigos (UPC e ISRC)
+//   Del artista:  GET /api/tiendas/mias   -> sus canciones en las tiendas, con sus códigos (UPC e ISRC), el reparto de hoy y los que ya aceptó
+//                 POST /api/tiendas/acepto  { id, corte } -> acepta el reparto de una canción aprobada. Queda fijo para esa canción
 //   Sin sesión:   GET /api/tiendas/regreso (vuelve el dueño después de autorizar) y GET /api/tiendas/portada/:llave (la recoge el distribuidor)
 //
 // Solo sale una canción que el equipo aprobó en Revisión, y exactamente esa versión. Una sola cuenta, la del estudio, publica por todos los artistas.
@@ -16,6 +17,7 @@
 import { isOwner } from "./cuentas.js";
 import { code, line, body, giveFile } from "./escenario.js";
 import { schema as reviewSchema } from "./revision.js";
+import { settings } from "./ajustes.js";
 import { toFlac, flacSize, wavShape } from "./flac.js";
 import { Too } from "./toolost.js";
 
@@ -27,12 +29,15 @@ const hasKeys = (s, env) => s.keys.every((k) => !!env[k]), modeOf = (s, env) => 
 const b64 = (b) => { let s = ""; for (const x of new Uint8Array(b)) s += String.fromCharCode(x); return btoa(s); }, un64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0)), url64 = (b) => b64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 const ready = new WeakSet();
-async function schema(db) {
+export async function schema(db) {
   if (ready.has(db)) return; await reviewSchema(db);
   for (const q of ["CREATE TABLE IF NOT EXISTS store_links (id TEXT PRIMARY KEY, access TEXT, refresh TEXT, ends INTEGER NOT NULL DEFAULT 0, busy INTEGER NOT NULL DEFAULT 0, state TEXT, verifier TEXT, asked INTEGER NOT NULL DEFAULT 0, by_name TEXT, at INTEGER)",
-    "CREATE TABLE IF NOT EXISTS store_sends (id TEXT PRIMARY KEY, link TEXT NOT NULL, release_id TEXT NOT NULL, n INTEGER NOT NULL, user_id TEXT NOT NULL, state TEXT NOT NULL, error TEXT, data TEXT NOT NULL, remote TEXT NOT NULL DEFAULT '{}', cover TEXT, sent_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (link, release_id, n))"
+    "CREATE TABLE IF NOT EXISTS store_sends (id TEXT PRIMARY KEY, link TEXT NOT NULL, release_id TEXT NOT NULL, n INTEGER NOT NULL, user_id TEXT NOT NULL, state TEXT NOT NULL, error TEXT, data TEXT NOT NULL, remote TEXT NOT NULL DEFAULT '{}', cover TEXT, sent_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (link, release_id, n))",
+    "CREATE TABLE IF NOT EXISTS store_deals (release_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, cut INTEGER NOT NULL, at INTEGER NOT NULL)" // cut: la parte del estudio que aceptó el artista, en centésimas de punto
   ]) await db.prepare(q).run(); ready.add(db);
 }
+/** ¿Esta canción ya salió de verdad a las tiendas? Entonces no se puede borrar: primero se retira. */
+export const inStores = async (db, id) => { await schema(db); return !!(await db.prepare("SELECT 1 AS si FROM store_sends WHERE release_id = ? AND link LIKE '%:real' AND state NOT IN ('mal', 'retirada') LIMIT 1").bind(id).first()); };
 // El permiso del distribuidor, cifrado: quien vea la base no lo puede usar.
 const lock = async (env, s) => crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tiendas:" + env[s.keys[1]])), "AES-GCM", false, ["encrypt", "decrypt"]);
 const hide = async (env, s, t) => { const iv = crypto.getRandomValues(new Uint8Array(12)); return b64(iv) + "." + b64(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await lock(env, s), new TextEncoder().encode(t))); };
@@ -51,6 +56,7 @@ export async function handleStores(request, env, user, deps = {}) {
   try { return await route(request, env, user, deps.now ? deps.now() : Date.now(), deps.fetch || fetch); } catch (e) { if (typeof e === "string") return no(400, e); if (e && e.store) return no(e.store === "sin_conectar" || e.store === "ocupado" ? 409 : 502, e.store, e.why?.length ? { why: e.why } : {}); throw e; }
 }
 const page = (t, d) => ({ status: 200, stream: `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${t}</title><body style="margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#0b1514;color:#e8f4f2;font:16px system-ui;text-align:center"><h1 style="font-size:24px;margin:0">${t}</h1><p style="margin:0;color:#9fb0ae">${d}</p>`, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+const deals = async (db, where = "", ...a) => Object.fromEntries((await db.prepare("SELECT release_id, cut FROM store_deals " + where).bind(...a).all()).results.map((d) => [d.release_id, d.cut]));
 const show = (x, full) => { const d = parse(x.data), r = parse(x.remote); return { id: x.id, release: x.release_id, n: x.n, service: x.link.split(":")[0], real: x.link.endsWith(":real"), title: d.title, artist: d.artist, date: d.date, state: x.state, upc: r.upc || "", isrc: r.isrc || "", at: x.updated_at, ...(full ? { error: x.error || "", by: x.sent_by || "", genre: d.genre, language: d.language } : {}) }; };
 
 async function route(request, env, user, now, get) {
@@ -64,11 +70,16 @@ async function route(request, env, user, now, get) {
     try { await keepPass(env, s, l.id, await s.enter(env, get, { code: c, verifier: l.verifier, back }), now, l.by_name); } catch (e) { if (e?.store) return sad; throw e; } return page(s.name + " quedó conectado", "Ya puedes cerrar esta página y volver al estudio.");
   }
   if (!user) return no(401, "sin_sesion");
-  if (what === "mias" && way === "GET") return ok({ sends: (await db.prepare("SELECT * FROM store_sends WHERE user_id = ? AND link LIKE '%:real' ORDER BY created_at DESC LIMIT 200").bind(user.id).all()).results.map((x) => show(x)) });
+  if (what === "mias" && way === "GET") return ok({ sends: (await db.prepare("SELECT * FROM store_sends WHERE user_id = ? AND link LIKE '%:real' ORDER BY created_at DESC LIMIT 200").bind(user.id).all()).results.map((x) => show(x)), corte: (await settings(db)).comision, deals: await deals(db, "WHERE user_id = ?", user.id) });
+  if (what === "acepto" && way === "POST") {
+    const a = await body(request), cut = (await settings(db)).comision, v = ID.test(a.id || "") && await db.prepare("SELECT v.state FROM releases r JOIN release_versions v ON v.release_id = r.id AND v.n = r.n WHERE r.id = ? AND r.user_id = ?").bind(a.id, user.id).first(); if (!v) return no(404, "no_esta");
+    if (!["aprobada", "recomendada"].includes(v.state)) return no(409, "sin_aprobar"); if (cut === null || a.corte !== cut) return no(409, "reparto_cambio"); // solo vale el que tenía a la vista
+    await db.prepare("INSERT OR IGNORE INTO store_deals (release_id, user_id, cut, at) VALUES (?, ?, ?, ?)").bind(a.id, user.id, cut, now).run(); return ok({ ok: true });
+  }
   if (!isOwner(env, user)) return no(403, "solo_dueno");
   if (!what && way === "GET") {
     const links = Object.fromEntries((await db.prepare("SELECT * FROM store_links").all()).results.map((l) => [l.id, l])), { results } = await db.prepare("SELECT * FROM store_sends ORDER BY created_at DESC LIMIT 200").all();
-    return ok({ ahead: AHEAD, services: SERVICES.map((s) => { const l = links[s.id + ":" + modeOf(s, env)]; return { id: s.id, name: s.name, ready: hasKeys(s, env), real: s.real(env), linked: !!l?.access, by: (l?.access && l.by_name) || "", at: (l?.access && l.at) || null }; }), sends: results.map((x) => show(x, true)) });
+    return ok({ ahead: AHEAD, corte: (await settings(db)).comision, deals: await deals(db), services: SERVICES.map((s) => { const l = links[s.id + ":" + modeOf(s, env)]; return { id: s.id, name: s.name, ready: hasKeys(s, env), real: s.real(env), linked: !!l?.access, by: (l?.access && l.by_name) || "", at: (l?.access && l.at) || null }; }), sends: results.map((x) => show(x, true)) });
   }
   if (what === "envio" && way === "GET") {
     const x = ID.test(arg || "") && await db.prepare("SELECT * FROM store_sends WHERE id = ?").bind(arg).first(); if (!x) return no(404, "no_esta"); const s = SERVICES.find((y) => x.link === y.id + ":" + modeOf(y, env)), r = parse(x.remote); if (!s || !hasKeys(s, env) || ["enviando", "mal"].includes(x.state)) return ok({ send: show(x, true) });
@@ -87,6 +98,7 @@ async function route(request, env, user, now, get) {
   if (b.acepto !== true) return no(400, "falta_acepto"); // el dueño confirma que hay permiso para publicar: no se da por hecho
   const v = await db.prepare("SELECT r.user_id, r.n AS now, v.*, p.name AS person FROM releases r JOIN release_versions v ON v.release_id = r.id AND v.n = r.n LEFT JOIN stage_people p ON p.user_id = r.user_id WHERE r.id = ?").bind(b.id).first(); if (!v) return no(404, "no_esta");
   if (v.n !== b.n || !["aprobada", "recomendada"].includes(v.state)) return no(409, "sin_aprobar"); if (!v.audio_key || !v.cover_key) return no(409, "sin_archivos");
+  if (s.real(env) && !(await db.prepare("SELECT 1 AS si FROM store_deals WHERE release_id = ?").bind(b.id).first())) return no(409, "sin_reparto"); // de verdad, solo si el artista aceptó cuánto le toca
   const d = parse(v.data), had = await db.prepare("SELECT * FROM store_sends WHERE link = ? AND release_id = ? AND n = ?").bind(link, b.id, v.n).first(); if (had && had.state !== "mal" && !(had.state === "enviando" && had.updated_at < now - BUSY)) return no(409, had.state === "enviando" ? "ocupado" : "ya_enviada");
   if (await db.prepare("SELECT 1 AS si FROM store_sends WHERE link = ? AND release_id = ? AND n <> ? AND state NOT IN ('mal', 'retirada') LIMIT 1").bind(link, b.id, v.n).first()) return no(409, "otra_version"); // primero se retira la que ya está: si no, quedaría dos veces en las tiendas
   if (!(day >= now + (AHEAD - 1) * DAY && day < now + 400 * DAY)) return no(400, "fecha"); if (!genre) return no(400, "genero"); if (!language && !d.instrumental) return no(400, "idioma"); if (!line(v.person, 60)) return no(409, "sin_artista");
