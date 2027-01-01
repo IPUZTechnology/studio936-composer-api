@@ -220,7 +220,7 @@ git push                    # dispara el despliegue automático también
 - **Pruebas:** `npm test`. Los tres servicios se probaron con respuestas de mentira, no con ellos de verdad. El FLAC se comparó con el WAV usando ffmpeg, en 16 y 24 bits, y es idéntico.
 - **Orden al publicar:** primero este servidor, después el estudio.
 
-## La voz de Calíope y la cabina (1 ene 2027, en borrador, sin publicar)
+## La voz de Calíope y la cabina (1 ene 2027, publicada con el sí del Owner)
 
 - `/api/ai/voz` (`src/voz.js`): lo que Calíope escribe, dicho en voz alta. Usa las voces Aura 2 de Deepgram en Workers AI: no hace falta otra clave. Cuesta US$0,03 por cada mil letras: una respuesta normal gasta 1 o 2 créditos. Tres voces por idioma: clara, serena y cálida. Máximo 700 letras por vez y 20 veces por minuto. Si falla, no cobra.
 - Se prende y se apaga junto con Calíope en el menú de los dueños, respeta el tope del mes que ellos pongan y su gasto sale aparte, como «La voz de Calíope».
