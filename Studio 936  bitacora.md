@@ -227,5 +227,5 @@ git push                    # dispara el despliegue automático también
 - Topes, en `SPACE`: Gratis 1 GB, Músico 10 GB, Pro 50 GB, y 100 GB entre todos. **Son una propuesta: los decide el Owner.** Las grabaciones de los canales cuentan en el espacio, pero nunca se rechazan.
 - Costo en R2 (leído en developers.cloudflare.com/r2/pricing el 31 dic 2026): US$0,0185 por GB al mes, bajar es gratis y los primeros 10 GB también. Lleno: 2, 19 y 93 centavos de dólar al mes por persona. El tope de 100 GB cuesta menos de 2 dólares al mes.
 - Se crean solas las tablas `cloud_pieces`, `cloud_things` y `cloud_swept`, y la columna `size` en `tracks`. No pide secretos nuevos.
-- Pruebas: `npm test`, 71 bien, y un recorrido completo con el motor local de Cloudflare (D1 y R2). **Sin probar:** la cuenta real de Cloudflare.
+- Pruebas: `npm test`, 105 bien, y un recorrido completo con el motor local de Cloudflare (D1 y R2). **Sin probar:** la cuenta real de Cloudflare.
 - Orden al publicar: primero este servidor, después el estudio.
