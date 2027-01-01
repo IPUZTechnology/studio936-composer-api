@@ -227,6 +227,7 @@ git push                    # dispara el despliegue automático también
 - `/api/ai/letra?uso=charla`: el mismo oído de la letra, pero avisado de que le van a hablar de música. Gasta de los minutos de letra de la persona.
 - `src/caliope.js`: ahora sabe de mezcla y puede proponer cambios en la cabina: volumen, silencio, lado, distancia, tono, parejo, limpiezas, afinar, tiempo, espacio, acabado y fuerza. Todo con límites; lo que pida fuera de la lista se descarta en el estudio.
 - El cuaderno del estudio ya trae «Empezar una canción».
+- El cuaderno trae los veintitrés temas de la guía del 1 ene 2027 (nombre de artista, ella misma, la banda que te sigue, Mi nube y conectar el equipo).
 - **Pruebas:** `npm test`, 104 bien. **Sin probar:** cómo suenan las voces de verdad y las respuestas de la IA real.
 - **Orden al publicar:** primero este servidor, después el estudio. No hay secretos nuevos.
 
